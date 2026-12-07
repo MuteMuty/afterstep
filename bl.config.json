@@ -1,0 +1,9 @@
+{
+  "siteType": "lab-project",
+  "theme": "afterstep",
+  "publicDir": "web/dist",
+  "blDir": "web/src/_bl",
+  "cssGlobs": ["web/src/**/*.css"],
+  "siteOrigin": "https://afterstep.brightloopapps.com",
+  "allowOrigins": []
+}
