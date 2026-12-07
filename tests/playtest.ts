@@ -414,14 +414,16 @@ async function keyboardStart(browser, name, viewport) {
   // Tab order from the top: click blank space at the top-left, then Tab.
   await page.mouse.click(2, 2);
   const seen = [];
-  for (let i = 0; i < 6; i++) {
+  // The nav's links to the Lab and the source (bl-nav__links) come after the screens where they show.
+  const labLinks = await page.evaluate(() => document.querySelector<HTMLElement>(".bl-nav__links")!.checkVisibility());
+  for (let i = 0; i < (labLinks ? 8 : 6); i++) {
     await page.keyboard.press(TAB);
     seen.push(await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       return el.id || el.dataset.nav || (el.classList.contains("brand") ? "brand" : el.tagName.toLowerCase());
     }));
   }
-  const want = "brand,today,learn,archive,board,undo";
+  const want = labLinks ? "brand,today,learn,archive,a,a,board,undo" : "brand,today,learn,archive,board,undo";
   if (seen.join() !== want) fail(`${name}: Tab order from the top was ${seen.join(" > ")}, wanted ${want.split(",").join(" > ")}`);
 
   // Space on the board waits; Space on a focused button does that button's job.
@@ -2343,7 +2345,7 @@ async function footerPrivacy(browser) {
         const style = (e: Element) => { const s = getComputedStyle(e); return `${s.color} ${s.textDecorationLine} ${s.fontSize}`; };
         return {
           text: link.textContent, source: source?.textContent, last: link === link.parentElement.lastElementChild,
-          line: link.parentElement.textContent.replace(/\s+/g, " ").trim(),
+          line: link.closest(".foot").textContent.replace(/\s+/g, " ").trim(),
           hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === link,
           inside: r.left >= 0 && r.right <= innerWidth && r.width > 0, wide: document.documentElement.scrollWidth > innerWidth,
           same: source ? style(link) === style(source) : false,
