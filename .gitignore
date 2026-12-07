@@ -6,3 +6,4 @@ web/src/wasm/
 .DS_Store
 web/public/levels/
 playtest-out/
+shots/

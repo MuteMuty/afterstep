@@ -1,3 +1,7 @@
+// The design system's parts (bl-nav, bl-footer) and Afterstep's theme, from the vendored copy, then
+// Afterstep's own styles. Nothing under _bl/ is edited by hand: it's synced from the design repo.
+import "./_bl/bl.css";
+import "./_bl/theme.css";
 import "./style.css";
 import init, { WasmGame } from "./wasm/afterstep_engine.js";
 import { createLikes, LIKE_KEY, likeLabel, type LikeState } from "./likes";

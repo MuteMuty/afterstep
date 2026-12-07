@@ -1,17 +1,29 @@
 /* Afterstep: cyanotype. Prussian-blue paper, white line work, a warm sun for you,
    a pale ghost print for your echo. */
 
-/* Young Serif (SIL Open Font License, web/public/fonts/OFL.txt), served by
-   Afterstep itself: the Latin subset Google Fonts serves. Source in the README.
-   Vite gives it a content-hashed name, so it can be cached for a year (lab#62). */
-@font-face {
-  font-family: "Young Serif";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("./fonts/YoungSerif-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+/* Young Serif (SIL Open Font License, web/public/fonts/OFL.txt) comes with Afterstep's theme from the
+   design system (src/_bl/theme.css, the same file as before), served by Afterstep itself under a
+   content-hashed name (lab#62). */
+
+/* The design system (src/_bl/bl.css) brings the shared nav and footer (bl-nav, bl-footer), and with them
+   a reset and page defaults for its own parts. Here those reach only the nav and footer: inside
+   the game and its dialog every element keeps the browser's default for each property the reset and page defaults
+   set, so everything below applies exactly as before. (A design-system gap: parts without the
+   global reset, for pages that keep their own UI.) */
+:where(html, body) { overflow-x: revert; scroll-behavior: revert; font-synthesis: revert; -webkit-font-smoothing: revert; -moz-osx-font-smoothing: revert; }
+:where(main, dialog) :where(*), :where(main, dialog) :where(*)::before, :where(main, dialog) :where(*)::after { box-sizing: revert; }
+:where(main, dialog) :where(h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, pre) { margin: revert; }
+:where(main, dialog) :where(h1, h2, h3, h4) { font-weight: revert; line-height: revert; text-wrap: revert; overflow-wrap: revert; min-width: revert; }
+:where(main, dialog) :where(p, li, dd, figcaption) { text-wrap: revert; }
+:where(main, dialog) :where(img, picture, video, canvas, svg) { display: revert; max-width: revert; }
+:where(main, dialog) :where(input, button, textarea, select) { font: revert; color: revert; }
+:where(main, dialog) :where(button) { cursor: revert; }
+:where(main, dialog) :where(a) { color: revert; text-decoration: revert; text-underline-offset: revert; transition: revert; }
+:where(main, dialog) :where(:focus-visible) { outline: revert; outline-offset: revert; border-radius: revert; }
+:where(main, dialog) ::selection { background: revert; color: revert; }
+:where(main, dialog) :where(strong, b) { font-weight: revert; color: revert; }
+:where(main, dialog) :where(code) { font-size: revert; overflow-wrap: revert; }
+:where(main, dialog) :where(hr) { height: revert; margin: revert; border: revert; }
 
 :root {
   --paper: #123566;
@@ -77,7 +89,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-a { color: inherit; text-underline-offset: 3px; }
+/* The game's links; the nav's and footer's links are the design system's (bl-nav, bl-footer). */
+:where(main, dialog) a { color: inherit; text-underline-offset: 3px; }
 
 /* The header and the game: on phones they share one screen (see "phones"). */
 .screen { flex: 1 0 auto; display: flex; flex-direction: column; }
@@ -97,6 +110,7 @@ button.primary { background: var(--ink); color: var(--paper); border-color: var(
 :focus-visible { outline: 2.5px solid var(--focus); outline-offset: 3px; }
 
 .top {
+  position: relative; /* bl-nav lies over the page; Afterstep's header takes its own place above the game */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -106,13 +120,16 @@ button.primary { background: var(--ink); color: var(--paper); border-color: var(
 }
 .brand {
   font-family: var(--font-display);
+  font-weight: 400;
   font-size: 1.6rem;
   text-decoration: none;
   letter-spacing: -0.01em;
 }
-.top nav { display: flex; gap: 0.25rem; flex-wrap: wrap; }
-.top nav button { border-color: transparent; padding: 0.35rem 0.8rem; color: var(--ink-dim); }
-.top nav button[aria-current="page"] { color: var(--ink); border-color: var(--line); }
+.top .views { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+/* Where the nav's Lab links show (bl-nav__links, from 761px), the screens sit just before them. */
+@media (min-width: 761px) { .top .views { margin-left: auto; } }
+.top .views button { border-color: transparent; padding: 0.35rem 0.8rem; color: var(--ink-dim); }
+.top .views button[aria-current="page"] { color: var(--ink); border-color: var(--line); }
 
 main { flex: 1; width: 100%; max-width: 560px; margin: 0 auto; padding: 0 1rem 2rem; }
 
@@ -354,13 +371,13 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
 @media (pointer: coarse), (hover: none) {
   .dpad { display: grid; }
   .keys, .hint-key { display: none; }
-  .top nav button, .controls button, .load button, .win-actions button, .win-like .like { min-height: 44px; }
+  .top .views button, .controls button, .load button, .win-actions button, .win-like .like { min-height: 44px; }
   .brand { display: flex; align-items: center; min-height: 44px; margin-block: calc(0.75em - 22px); }
 }
 /* Some touch screens report a fine pointer: main.ts marks the page on the first touch. */
 .touch .dpad { display: grid; }
 .touch .keys, .touch .hint-key { display: none; }
-.touch .top nav button, .touch .controls button, .touch .load button, .touch .win-actions button, .touch .win-like .like { min-height: 44px; }
+.touch .top .views button, .touch .controls button, .touch .load button, .touch .win-actions button, .touch .win-like .like { min-height: 44px; }
 .touch .brand { display: flex; align-items: center; min-height: 44px; margin-block: calc(0.75em - 22px); }
 
 /* ---------- solved line ---------- */
@@ -427,8 +444,8 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
   .solved-text { font-size: min(1rem, (100vw - 2.5rem) / 23.5); font-size: min(1rem, (100cqi - 0.5rem) / 23.5); line-height: 1.5rem; }
 }
 @media (max-width: 380px) {
-  .top nav { gap: 0; }
-  .top nav button { padding-inline: 0.5rem; }
+  .top .views { gap: 0; }
+  .top .views button { padding-inline: 0.5rem; }
   .controls button { padding-inline: 0.55rem; white-space: nowrap; }
 }
 /* Short phones: a compact header, title and tip leave the board more room. */
@@ -543,8 +560,10 @@ dialog h2 { font-family: var(--font-display); font-weight: 400; font-size: 2rem;
 #win-body > span { white-space: nowrap; }
 .win-actions { display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem; }
 
-.foot { position: relative; text-align: center; color: var(--ink-dim); font-size: 0.85rem; padding: 1rem 1rem 1.5rem; }
-.foot p { max-width: 68ch; margin: 0 auto; }
+/* The footer is the design system's (bl-footer). Its links in the sentence keep an underline, so they
+   don't stand out by colour alone (a design-system gap). */
+.foot { position: relative; }
+.foot p a { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- likes ---------- */
 /* A heart and the live count. The footer's is quiet and keeps the footer's line
@@ -563,6 +582,7 @@ dialog h2 { font-family: var(--font-display); font-weight: 400; font-size: 2rem;
 .like[aria-pressed="true"] svg { fill: var(--sun); stroke: var(--sun); }
 .like[aria-busy="true"] { cursor: progress; }
 .foot .like {
+  font-size: 0.85rem; /* the size it had before the footer became bl-footer: a 44px target with touch */
   vertical-align: top;
   border-color: transparent;
   padding: 0.45rem 0.6rem;
