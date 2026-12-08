@@ -67,7 +67,11 @@
 // plays at once and the heart never shows. Two tabs (lab#37): in one browser
 // context, a like or unlike in one tab shows in the other with the count +-1
 // and no request; a like on its way in one tab while the other's lands isn't
-// disturbed and ends on the other's like, counted once, with no note.
+// disturbed and ends on the other's like, counted once, with no note. Races
+// (lab#68): a 409 whose count already has the other tab's slow like doesn't
+// count it again when it lands; when the server takes both tabs' likes, in
+// either order, one is taken back, so the server and both tabs end on one like
+// that unlikes.
 // Font (lab#36): Young Serif loads, from Afterstep's own origin.
 // Routes (lab#8): today (bare URL), Past puzzles (#/past), a past puzzle
 // (#/puzzle/<date>) and lessons (#/learn/<n>) each push one history entry
@@ -1498,10 +1502,12 @@ const LAB = "https://lab.brightloopapps.com";
  *  context. `mode`: "ok", "resting" (what the live hub answers until its
  *  migration: 204 to a quiet GET, 503 otherwise), "down" (unreachable) or "slow"
  *  (answers after 8 s). `next` forces the status of the next POST or DELETE
- *  (409, 429). `delay` holds each POST and DELETE. `network`: like the live API,
- *  a second like while this network's like stands answers 409. */
+ *  (409, 429). `delay` holds each POST and DELETE. `late` holds the answer to
+ *  the next POST or DELETE after the server has acted on it, as a slow network
+ *  would. `network`: like the live API, a second like while this network's like
+ *  stands answers 409. */
 async function mockLikes(target, opts = {}) {
-  const api = { mode: "ok", total: 12, delay: 0, next: null, network: false, receipts: [], calls: [], ...opts };
+  const api = { mode: "ok", total: 12, delay: 0, late: 0, next: null, network: false, receipts: [], calls: [], ...opts };
   const origin = new URL(base).origin;
   await target.route(`${LAB}/**`, async (route) => {
     const req = route.request(), url = new URL(req.url()), method = req.method();
@@ -1514,24 +1520,28 @@ async function mockLikes(target, opts = {}) {
     if (api.mode === "resting") return method === "GET" && url.searchParams.has("quiet") ? route.fulfill({ status: 204, headers: cors }) : send(503, { error: "Likes are resting right now. Try again later." });
     if (method === "GET" && url.pathname === "/api/likes") return send(200, { afterstep: { total: api.total, week: 3 }, inkchime: { total: 4, week: 1 } });
     if (url.pathname !== "/api/likes/afterstep") return send(404, { error: "Unknown project." });
+    const late = api.late;
+    api.late = 0;
     if (api.delay) await new Promise((r) => setTimeout(r, api.delay));
     const forced = api.next;
     api.next = null;
-    if (forced === 429) return send(429, { error: "That's a lot of likes. Try again in a minute." });
+    // The answer is decided now, and sent `late` ms later.
+    const answer = (status, body) => (late ? new Promise((r) => setTimeout(r, late)).then(() => send(status, body)) : send(status, body));
+    if (forced === 429) return answer(429, { error: "That's a lot of likes. Try again in a minute." });
     const counts = () => ({ total: api.total, week: 3 });
     if (method === "POST") {
-      if (forced === 409 || (api.network && api.receipts.length)) return send(409, { error: "This network already liked it today.", ...counts() });
+      if (forced === 409 || (api.network && api.receipts.length)) return answer(409, { error: "This network already liked it today.", ...counts() });
       const receipt = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
       api.receipts.push(receipt);
       api.total++;
-      return send(200, { receipt, ...counts() });
+      return answer(200, { receipt, ...counts() });
     }
     if (method === "DELETE") {
       const { receipt } = JSON.parse(req.postData() || "{}");
-      if (!api.receipts.includes(receipt)) return send(404, { error: "That like wasn't found.", ...counts() });
+      if (!api.receipts.includes(receipt)) return answer(404, { error: "That like wasn't found.", ...counts() });
       api.receipts = api.receipts.filter((r) => r !== receipt);
       api.total--;
-      return send(200, { ok: true, ...counts() });
+      return answer(200, { ok: true, ...counts() });
     }
     return send(405, { error: "Use POST or DELETE." });
   });
@@ -1746,6 +1756,18 @@ async function likeTabs(browser) {
     if (!ok || got.note) fail(`${name}: ${why}: tab ${tab} should show ${JSON.stringify(want(liked, n)[0])} with no note (got ${JSON.stringify(got)})`);
   };
   const settled = (p) => p.waitForFunction(() => !document.querySelector<HTMLElement>("#like-foot").hasAttribute("aria-busy"));
+  // Records each pressed state and label the footer heart goes through, from now on.
+  const watch = (p) => p.evaluate(() => {
+    const h = document.querySelector<HTMLElement>("#like-foot");
+    const seen = (window.__seen = []);
+    const note = () => { const s = `${h.getAttribute("aria-pressed")} ${h.getAttribute("aria-label")}`; if (seen.at(-1) !== s) seen.push(s); };
+    new MutationObserver(note).observe(h, { attributes: true, attributeFilter: ["aria-pressed", "aria-label"] });
+  });
+  // Waits (up to 2 s) until the mocked server has acted on B's like.
+  const reached = async (why) => {
+    for (let i = 0; i < 40 && !api.receipts.length; i++) await a.waitForTimeout(50);
+    if (!api.receipts.length) fail(`${name}: ${why}: tab B's like never reached the server`);
+  };
 
   // A likes: B follows, +1, without asking the API anything.
   await a.click("#like-foot");
@@ -1766,12 +1788,7 @@ async function likeTabs(browser) {
   // A race: B likes, and A's like starts before B's comes back. A shows its press at
   // once, isn't flipped back when B's lands, and its 409 ends on B's like, counted once.
   api.delay = 800;
-  await a.evaluate(() => {
-    const h = document.querySelector<HTMLElement>("#like-foot");
-    const seen = (window.__seen = []);
-    const note = () => { const s = `${h.getAttribute("aria-pressed")} ${h.getAttribute("aria-label")}`; if (seen.at(-1) !== s) seen.push(s); };
-    new MutationObserver(note).observe(h, { attributes: true, attributeFilter: ["aria-pressed", "aria-label"] });
-  });
+  await watch(a);
   await b.click("#like-foot");
   await a.waitForTimeout(250);
   await a.click("#like-foot");
@@ -1790,7 +1807,65 @@ async function likeTabs(browser) {
   await settled(a);
   await shows(b, "B", false, 12, "after the unlike in tab A");
   if (api.receipts.length || api.total !== 12) fail(`${name}: tab A should unlike with B's receipt (server has ${api.receipts.length}, total ${api.total})`);
-  console.log(`${name}: likes and unlikes show in the other tab with no request; a like on its way isn't disturbed and counts once`);
+
+  // Race (lab#68): B's like reaches the server first but its answer is slow, so A's
+  // like gets a 409 whose count, 13, already has B's. When B's answer lands, A shows
+  // B's like on 13, not 14.
+  api.late = 1000;
+  await b.click("#like-foot");
+  await reached("before the 409");
+  await a.click("#like-foot");
+  await settled(a);
+  const after409 = await look(a);
+  if (!after409.hearts.every((h) => h === "false Like Afterstep, 13 likes 13") || !after409.note) fail(`${name}: tab A's 409 should roll back to the server's 13, with the note (got ${JSON.stringify(after409)})`);
+  await settled(b);
+  await shows(b, "B", true, 13, "after its slow like landed");
+  await shows(a, "A", true, 13, "after B's slow like landed on top of its 409");
+  if (api.total !== 13 || api.receipts.length !== 1) fail(`${name}: one like should stand after the 409 race (server ${api.total}, ${api.receipts.length} receipts)`);
+  await b.click("#like-foot");
+  await settled(b);
+  await shows(a, "A", false, 12, "after B unliked");
+
+  // Races (lab#68) where the server takes both likes (another network, say). First B's
+  // answer comes back first: A's like then lands on B's stored like and takes itself
+  // back, never showing 14.
+  api.network = false;
+  api.delay = 800;
+  await watch(a);
+  await b.click("#like-foot");
+  await a.waitForTimeout(250);
+  await a.click("#like-foot");
+  await settled(b);
+  await settled(a);
+  api.delay = 0;
+  await shows(b, "B", true, 13, "after the race where both likes went through, B's answer first");
+  await shows(a, "A", true, 13, "after its like met B's stored one");
+  const seen1 = await a.evaluate(() => window.__seen);
+  if (JSON.stringify(seen1) !== JSON.stringify(["true Like Afterstep, 13 likes"])) fail(`${name}: tab A's heart should go to pressed, 13 once and stay there when it takes its like back (went ${JSON.stringify(seen1)})`);
+  const stored1 = await a.evaluate(() => JSON.parse(localStorage.getItem("afterstep:like") || "null"));
+  if (api.total !== 13 || api.receipts.length !== 1 || stored1?.receipt !== api.receipts[0] || stored1?.extra) fail(`${name}: tab A should take back its own extra like, leaving B's (server ${api.total}, ${api.receipts.length} receipts, stored ${JSON.stringify(stored1)})`);
+  await a.click("#like-foot");
+  await settled(a);
+  await shows(b, "B", false, 12, "after A unliked B's like");
+  if (api.receipts.length || api.total !== 12) fail(`${name}: the one like left should unlike (server has ${api.receipts.length}, total ${api.total})`);
+
+  // Then A's answer comes back first: A shows the server's 14 for a moment, B's like lands
+  // on A's stored one and takes itself back, and A follows to the server's 13.
+  api.late = 1000;
+  await b.click("#like-foot");
+  await reached("before A's fast like");
+  await a.click("#like-foot");
+  await settled(a);
+  await settled(b);
+  await shows(b, "B", true, 13, "after its slow like met A's stored one");
+  await shows(a, "A", true, 13, "after B took its extra like back");
+  const stored2 = await a.evaluate(() => JSON.parse(localStorage.getItem("afterstep:like") || "null"));
+  if (api.total !== 13 || api.receipts.length !== 1 || stored2?.receipt !== api.receipts[0] || stored2?.extra) fail(`${name}: tab B should take back its own extra like, leaving A's (server ${api.total}, ${api.receipts.length} receipts, stored ${JSON.stringify(stored2)})`);
+  await b.click("#like-foot");
+  await settled(b);
+  await shows(a, "A", false, 12, "after B unliked A's like");
+  if (api.receipts.length || api.total !== 12) fail(`${name}: the one like left should unlike (server has ${api.receipts.length}, total ${api.total})`);
+  console.log(`${name}: likes and unlikes show in the other tab with no request; a like on its way isn't disturbed and counts once; races never leave an extra like or a wrong count`);
   await ctx.close();
 }
 

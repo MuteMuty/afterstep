@@ -92,7 +92,7 @@ test("liking is optimistic, stores the receipt and settles on the server's count
   resolve(json(200, { receipt: RECEIPT, total: 15, week: 4 }));
   await done;
   assert.deepEqual(likes.state, { ready: true, liked: true, count: 15, busy: false, note: "" });
-  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: true, receipt: RECEIPT });
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: true, receipt: RECEIPT, total: 15 });
   assert.ok(seen.length >= 2);
 });
 
@@ -338,5 +338,115 @@ test("a sync during a press that then goes through keeps this page's result", as
   resolve(json(200, { receipt: RECEIPT, total: 13, week: 1 }));
   await done;
   assert.deepEqual(likes.state, { ready: true, liked: true, count: 13, busy: false, note: "" });
-  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: true, receipt: RECEIPT });
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: true, receipt: RECEIPT, total: 13 });
+});
+
+// ── Races between tabs (lab#68) ─────────────────────────────────────────────
+
+test("a like that lands after another tab's takes itself back, so the server counts one", async () => {
+  // Tab B's like landed (stored) while this one was on its way; the server took both.
+  let resolve!: (r: Response) => void;
+  const storage = memoryStorage();
+  const { likes, fetch, seen } = setup({ storage, answers: [
+    counts(12),
+    () => new Promise<Response>((r) => (resolve = r)),
+    () => json(200, { ok: true, total: 13, week: 1 }),
+  ] });
+  await likes.load();
+  const done = likes.toggle();
+  storage.setItem(LIKE_KEY, JSON.stringify({ liked: true, receipt: RECEIPT_B, total: 13 }));
+  likes.sync();
+  resolve(json(200, { receipt: RECEIPT, total: 14, week: 2 }));
+  await done;
+  assert.equal(fetch.calls[2].method, "DELETE", "takes its own extra like back");
+  assert.deepEqual(JSON.parse(String(fetch.calls[2].body)), { receipt: RECEIPT });
+  assert.deepEqual(likes.state, { ready: true, liked: true, count: 13, busy: false, note: "" });
+  assert.equal(JSON.parse(storage.getItem(LIKE_KEY)!).receipt, RECEIPT_B, "the other tab's receipt is kept");
+  assert.ok(seen.slice(1).every((s) => s.liked && s.count === 13), "never shows 14 on the way");
+});
+
+test("the tab whose like landed first follows the other's take-back to the server's count", async () => {
+  // This tab's like landed first (13 stored, server already 14 with the other's). The other
+  // tab then took its like back and stored the server's new count with this tab's receipt.
+  const storage = memoryStorage();
+  const { likes } = setup({ storage, answers: [counts(12), () => json(200, { receipt: RECEIPT, total: 14, week: 2 })] });
+  await likes.load();
+  await likes.toggle();
+  assert.deepEqual({ liked: likes.state.liked, count: likes.state.count }, { liked: true, count: 14 });
+  storage.setItem(LIKE_KEY, JSON.stringify({ liked: true, receipt: RECEIPT, total: 13 }));
+  likes.sync();
+  assert.deepEqual(likes.state, { ready: true, liked: true, count: 13, busy: false, note: "" });
+});
+
+test("if taking the extra like back fails, both receipts are kept and one unlike takes back both", async () => {
+  let resolve!: (r: Response) => void;
+  const storage = memoryStorage();
+  const { likes, fetch } = setup({ storage, answers: [
+    counts(12),
+    () => new Promise<Response>((r) => (resolve = r)),
+    () => { throw new TypeError("Failed to fetch"); },
+    () => json(200, { ok: true, total: 13, week: 1 }),
+    () => json(200, { ok: true, total: 12, week: 0 }),
+  ] });
+  await likes.load();
+  const done = likes.toggle();
+  storage.setItem(LIKE_KEY, JSON.stringify({ liked: true, receipt: RECEIPT_B, total: 13 }));
+  likes.sync();
+  resolve(json(200, { receipt: RECEIPT, total: 14, week: 2 }));
+  await done;
+  assert.deepEqual(likes.state, { ready: true, liked: true, count: 14, busy: false, note: "" });
+  const stored = JSON.parse(storage.getItem(LIKE_KEY)!);
+  assert.deepEqual([stored.receipt, stored.extra], [RECEIPT_B, [RECEIPT]]);
+
+  // Any tab (here a reload) unlikes both.
+  const again = setup({ storage, answers: [counts(14), () => json(200, { ok: true, total: 13, week: 1 }), () => json(200, { ok: true, total: 12, week: 0 })] });
+  await again.likes.load();
+  assert.deepEqual({ liked: again.likes.state.liked, count: again.likes.state.count }, { liked: true, count: 14 });
+  await again.likes.toggle();
+  assert.deepEqual(again.fetch.calls.slice(1).map((c) => JSON.parse(String(c.body)).receipt), [RECEIPT_B, RECEIPT]);
+  assert.deepEqual(again.likes.state, { ready: true, liked: false, count: 12, busy: false, note: "" });
+  assert.equal(storage.getItem(LIKE_KEY), null);
+  assert.equal(fetch.calls.length, 3);
+});
+
+test("an unlike that takes back only some of this browser's likes stays liked, keeps the rest and says so", async () => {
+  const storage = memoryStorage({ [LIKE_KEY]: JSON.stringify({ liked: true, receipt: RECEIPT_B, extra: [RECEIPT] }) });
+  const { likes } = setup({ storage, answers: [counts(14), () => json(200, { ok: true, total: 13, week: 1 }), () => json(429, {})] });
+  await likes.load();
+  await likes.toggle();
+  assert.deepEqual({ liked: likes.state.liked, count: likes.state.count }, { liked: true, count: 13 });
+  assert.match(likes.state.note, /in a minute/);
+  const stored = JSON.parse(storage.getItem(LIKE_KEY)!);
+  assert.equal(stored.receipt, RECEIPT);
+  assert.equal(stored.extra, undefined);
+});
+
+test("a 409 that already counted the other tab's like isn't counted again when that like lands", async () => {
+  // B's like reached the server first but its answer is slow; this tab's 409 total (13)
+  // already includes it. When B's answer lands and is stored, this tab stays on 13.
+  const storage = memoryStorage();
+  const { likes } = setup({ storage, answers: [counts(12), () => json(409, { error: "This network already liked it today.", total: 13, week: 1 })] });
+  await likes.load();
+  await likes.toggle();
+  assert.deepEqual({ liked: likes.state.liked, count: likes.state.count }, { liked: false, count: 13 });
+  assert.ok(likes.state.note);
+  storage.setItem(LIKE_KEY, JSON.stringify({ liked: true, receipt: RECEIPT_B, total: 13 }));
+  likes.sync();
+  assert.deepEqual(likes.state, { ready: true, liked: true, count: 13, busy: false, note: "" });
+});
+
+test("a like stores the server's count with its receipt, for the other tabs", async () => {
+  const { likes, storage } = setup({ answers: [counts(12), () => json(200, { receipt: RECEIPT, total: 13, week: 1 })] });
+  await likes.load();
+  await likes.toggle();
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: true, receipt: RECEIPT, total: 13 });
+});
+
+test("stored extra receipts that aren't receipts are ignored", async () => {
+  const storage = memoryStorage({ [LIKE_KEY]: JSON.stringify({ liked: true, receipt: RECEIPT, extra: ["short", 7, RECEIPT], total: "9" }) });
+  const { likes, fetch } = setup({ storage, answers: [counts(5), () => json(200, { ok: true, total: 4, week: 0 })] });
+  await likes.load();
+  await likes.toggle();
+  assert.equal(fetch.calls.length, 2, "one DELETE, for the one real receipt");
+  assert.equal(likes.state.count, 4);
 });
