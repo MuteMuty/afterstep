@@ -10,50 +10,43 @@
    keep the browser's defaults and everything below applies as it is. */
 
 :root {
-  --paper: #123566;
-  --paper-deep: #0d2a54;
-  --ink: #eaf2fb;
-  --ink-dim: #a9c0dc;
-  --line: rgba(234, 242, 251, 0.16);
+  /* Colours with a role in the design system come from Afterstep's theme
+     (src/_bl/theme.css), which switches with the device's light/dark setting
+     just as this file does. The board's own colours (walls, cells, the four
+     letters) have no role there, so they stay here. The fonts
+     (--font-display, --font-body) come from the theme too. */
+  --paper: var(--c-paper);
+  --paper-deep: var(--c-paper-2);
+  --ink: var(--c-ink);
+  --ink-dim: var(--c-ink-2);
+  --line: var(--c-rule);
+  --sun: var(--c-x-sun);
+  --sun-glow: var(--c-x-sun-glow);
+  --ghost: var(--c-x-ghost);
+  --exit: var(--c-ink);
+  --focus: var(--c-focus);
   --wall: #2a5797;
   --wall-edge: #3d6cae;
   --cell: #163d73;
-  --sun: #ffd27a;
-  --sun-glow: rgba(255, 210, 122, 0.45);
-  --ghost: #9fcbf5;
-  --exit: #eaf2fb;
   --l0: #ff9e8a; /* a: coral */
   --l1: #b6ef84; /* b: lime */
   --l2: #dcb1ff; /* c: lilac */
   --l3: #ffe27d; /* d: straw */
-  --focus: #ffd27a;
   --radius: 10px;
-  --font-display: "Young Serif", Georgia, "Times New Roman", serif;
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --paper: #e6edf4;
-    --paper-deep: #d6e1ec;
-    --ink: #0f2a55;
-    --ink-dim: #4a6488;
-    --line: rgba(15, 42, 85, 0.14);
     --wall: #9fb6d1;
     --wall-edge: #88a2c2;
     --cell: #f4f8fb;
-    --sun: #e48a00;
-    --sun-glow: rgba(228, 138, 0, 0.35);
-    --ghost: #2f6fcc;
-    --exit: #0f2a55;
     /* Deep enough for letters to reach 4.5:1 on a tile, and a tile's colour on them
        (tests/contrast.test.ts). */
     --l0: #c0402b;
     --l1: #357a19;
     --l2: #8a4fd0;
     --l3: #8a6800;
-    --focus: #0f2a55;
     color-scheme: light;
   }
 }
