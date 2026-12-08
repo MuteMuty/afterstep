@@ -6,7 +6,7 @@
     "wasm": "sh scripts/build-wasm.sh",
     "levels": "node scripts/build-levels.ts",
     "dev": "npm run wasm && npm run levels && vite web",
-    "build": "npm run wasm && npm run levels && tsc -p web && vite build web && node scripts/build-headers.ts",
+    "build": "npm run wasm && npm run levels && tsc -p web && vite build web && vite build web --config web/vite.404.config.ts && node scripts/build-headers.ts",
     "check-headers": "node scripts/check-headers.ts",
     "preview": "vite preview web",
     "deploy": "npm run build && npm run check && wrangler deploy",

@@ -23,7 +23,7 @@ test("each hashed file in /assets/ is kept for a year, and nothing else", () => 
   for (const f of built) assert.equal(headersFor(rules, `/assets/${f}`)["cache-control"], IMMUTABLE, f);
   // Not hashed, so it could change under the same name: Cloudflare's default (revalidate) applies.
   assert.equal(headersFor(rules, "/assets/notes.txt")["cache-control"], undefined);
-  // A name that isn't in this build gets the page (single-page fallback), which must never be kept.
+  // A name that isn't in this build gets the 404 page, which must never be kept.
   assert.equal(headersFor(rules, "/assets/index-AAAAAAAA.js")["cache-control"], undefined);
   for (const path of ["/", "/index.html", "/archive", "/levels/index.json", "/levels/daily/2026-11-25.json", "/fonts/OFL.txt", "/og.png", "/favicon.svg"])
     assert.deepEqual(headersFor(rules, path), {}, path);

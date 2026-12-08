@@ -5,7 +5,7 @@
 // Vite names each file in /assets/ (the font included) after a hash of its content, so those
 // can be kept for a year: a changed file gets a new name. The rules list each built file by
 // its exact path rather than "/assets/*", because a name that isn't in the build is answered
-// with the page itself (single-page fallback), and that must never be kept.
+// with the 404 page, and that must never be kept.
 
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 
