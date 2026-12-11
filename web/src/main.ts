@@ -719,7 +719,13 @@ document.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((b) => {
     else go({ kind: "past" });
   };
 });
-document.querySelector<HTMLAnchorElement>(".brand")!.onclick = (e) => { e.preventDefault(); go({ kind: "today" }); };
+// The logo links to the bare URL, today's puzzle (lab#77): a plain click opens it
+// in place, other clicks are the browser's (a new tab), as Past puzzles' links.
+document.querySelector<HTMLAnchorElement>(".brand")!.onclick = (e) => {
+  if (!isPlainClick(e)) return;
+  e.preventDefault();
+  go({ kind: "today" });
+};
 
 // The win dialog and the solved line share their Next and Copy result.
 function next() {

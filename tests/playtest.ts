@@ -87,6 +87,9 @@
 // is today's puzzle at the bare URL with the home title and Today marked (a
 // newcomer opening it gets lesson 1, as at the bare URL); Back
 // to Past puzzles focuses the entry you came from, or the heading.
+// The logo (lab#77): a link to the bare URL; a plain click opens today's
+// puzzle in place as one history entry, a middle click and a Cmd/Ctrl click
+// open it in a new tab and leave this tab's screen, board and history alone.
 // Level loading (lab#40): a daily's request blocked, refused (404) or not a
 // level, and the index blocked, show a short message with Retry (announced,
 // focused, Back works) and no page or console error but the browser's own line
@@ -2196,6 +2199,89 @@ async function pastLinks(browser, name, viewport) {
   console.log(`${name}: entries are links; ${clicks.length === 2 ? "middle and Cmd/Ctrl click open new tabs" : "Cmd/Ctrl click opens a new tab"}; #/puzzle/${today} is "/"; Back focuses the entry or the heading`);
 }
 
+// ── The logo link (lab#77) ─────────────────────────────────────────────────
+// The Afterstep logo is a link to the bare URL, today's puzzle. A plain click
+// opens it in place as one history entry; a middle click and a Cmd/Ctrl click
+// are the browser's, opening it in a new tab and leaving this tab (screen,
+// board and history) as it was.
+async function brandLink(browser, name, viewport) {
+  // A whole context with the like API mocked, so the tabs the logo opens never ask the live one.
+  const ctx = await browser.newContext({ viewport });
+  await mockLikes(ctx);
+  ctx.on("page", (p) => {
+    guard(p);
+    p.on("console", (m) => m.type() === "error" && fail(`${name}: console error: ${m.text()}`));
+    p.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
+  });
+  const page = await ctx.newPage();
+  const todayTitle = `Puzzle ${level.id}`;
+  const pastDate = readdirSync(join(repo, "levels/daily")).map((f) => f.replace(".json", "")).filter((d) => d < today).sort().pop();
+  if (!pastDate) return fail(`${name}: no puzzle before today to test with`);
+  const past = JSON.parse(readFileSync(join(repo, "levels/daily", `${pastDate}.json`), "utf8"));
+  const pastTitle = `Puzzle ${past.id}`;
+  const onPuzzle = (p, t) => p.waitForFunction((t) => !document.querySelector<HTMLElement>(".play").hidden && document.querySelector("#level-title").textContent === t, t, { timeout: 4000 }).catch(() => {});
+  // Where the tab is: URL, title, history length, screen and the board as drawn.
+  const where = () => page.evaluate(() => ({
+    url: location.href.slice(location.origin.length),
+    title: document.title,
+    length: history.length,
+    screen: document.querySelector<HTMLElement>(".play").hidden ? "none" : document.querySelector("#level-title").textContent,
+    moves: document.querySelector("#moves").textContent,
+    board: document.querySelector("#board").innerHTML,
+  }));
+
+  // Today's puzzle once (a returning player, so the bare URL is today's puzzle in a new tab too),
+  // then a past puzzle with a couple of moves made.
+  await page.goto(base, { waitUntil: "networkidle" });
+  await page.waitForSelector(".cell", { timeout: 8000 });
+  await page.click('[data-nav="today"]');
+  await onPuzzle(page, todayTitle);
+  await page.evaluate((d) => { location.hash = `#/puzzle/${d}`; }, pastDate);
+  await onPuzzle(page, pastTitle);
+  await play(page, past.solution.slice(0, 2));
+
+  const brand = page.locator(".brand");
+  const href = await brand.evaluate((a: HTMLAnchorElement) => ({ attr: a.getAttribute("href"), abs: a.href }));
+  const bare = new URL("/", base).href;
+  if (href.attr !== "/" || href.abs !== bare) fail(`${name}: the logo should link to the bare URL ${bare}, links to ${JSON.stringify(href)}`);
+
+  // Middle click and Cmd/Ctrl click open the bare URL in a new tab, and leave this one as it is.
+  const before = await where();
+  if (before.moves === "" || before.screen !== pastTitle) fail(`${name}: should start on ${pastTitle} with moves made, is on ${JSON.stringify({ screen: before.screen, moves: before.moves })}`);
+  const clicks: { button?: "middle"; modifiers?: ["ControlOrMeta"] }[] = [{ button: "middle" }, { modifiers: ["ControlOrMeta"] }];
+  if (engine === "webkit") {
+    clicks.shift();
+    skip(name, "middle click opens a new tab", "Playwright's WebKit follows a middle-clicked link in the same tab even on a page with no script (Safari opens a new tab)");
+  }
+  for (const how of clicks) {
+    const label = how.button ? "middle click" : "Cmd/Ctrl click";
+    const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 4000 }).catch(() => null), brand.click(how)]);
+    if (!tab) fail(`${name}: a ${label} on the logo should open a new tab`);
+    else {
+      await tab.waitForLoadState("networkidle");
+      await onPuzzle(tab, todayTitle);
+      const opened = await tab.evaluate(() => ({ url: location.href.slice(location.origin.length), title: document.title, screen: document.querySelector("#level-title").textContent }));
+      const want = { url: "/", title: HOME_TITLE, screen: todayTitle };
+      if (JSON.stringify(opened) !== JSON.stringify(want)) fail(`${name}: a ${label} on the logo should open ${JSON.stringify(want)} in the new tab, opened ${JSON.stringify(opened)}`);
+      await tab.close();
+    }
+    await page.waitForTimeout(300);
+    const after = await where();
+    if (JSON.stringify(after) !== JSON.stringify(before)) fail(`${name}: a ${label} on the logo should leave this tab as it was, ${JSON.stringify({ ...before, board: "…" })}, got ${JSON.stringify({ ...after, board: after.board === before.board ? "same" : "changed" })}`);
+  }
+
+  // A plain click opens today's puzzle in place, as one history entry.
+  await brand.click();
+  await onPuzzle(page, todayTitle);
+  const plain = await where();
+  const want = { url: "/", title: HOME_TITLE, length: before.length + 1, screen: todayTitle };
+  const got = { url: plain.url, title: plain.title, length: plain.length, screen: plain.screen };
+  if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: a plain click on the logo should open ${JSON.stringify(want)} in place, got ${JSON.stringify(got)}`);
+  if (ctx.pages().length !== 1) fail(`${name}: a plain click on the logo should open no new tab, ${ctx.pages().length} tabs open`);
+  await ctx.close();
+  console.log(`${name}: a plain click opens today's puzzle in place; ${clicks.length === 2 ? "middle and Cmd/Ctrl click open" : "Cmd/Ctrl click opens"} the bare URL in a new tab`);
+}
+
 // ── Level loading (lab#40) ─────────────────────────────────────────────────
 // A daily's request blocked (offline), refused (404) or answered with something
 // that isn't a level shows a short message with Retry, read out politely, with
@@ -2633,6 +2719,7 @@ console.log(`engine: ${engine === "webkit" ? `WebKit ${browser.version()} (Playw
 try {
   await routes(await fresh(), "routes", { width: 1280, height: 900 });
   await pastLinks(await fresh(), "past-links", { width: 1280, height: 900 });
+  await brandLink(await fresh(), "brand-link", { width: 1280, height: 900 });
   await levelLoad(await fresh(), "level-load", { width: 1280, height: 900 });
   await likesFlow(await fresh());
   await likeTabs(await fresh());
