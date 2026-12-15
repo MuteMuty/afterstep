@@ -1,0 +1,18 @@
+{
+  "date": "2027-01-05",
+  "delay": 3,
+  "desync": false,
+  "explored": 1864,
+  "grid": [
+    "..A.a#",
+    "...#.E",
+    "....##",
+    "....S.",
+    "#.....",
+    "....#."
+  ],
+  "id": 57,
+  "par": 11,
+  "solution": "LULUUDURRDR",
+  "tier": "easy"
+}
