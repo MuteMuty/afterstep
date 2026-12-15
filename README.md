@@ -28,6 +28,7 @@ The solver searches states of (you, your echo, your last *k* moves): the echo's 
 # needs Rust (with the wasm32-unknown-unknown target), wasm-bindgen-cli 0.2.130 and Node
 npm install
 npm run dev                         # local dev server
+npm run typecheck && node --test tests/*.test.ts   # no build needed first
 cargo test --manifest-path engine/Cargo.toml --features gen
 cargo run --release --manifest-path engine/Cargo.toml --features gen -- daily levels/daily 2026-11-10 14
 cargo run --release --manifest-path engine/Cargo.toml --features gen -- check levels/daily/*.json
