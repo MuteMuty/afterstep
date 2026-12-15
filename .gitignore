@@ -1,7 +1,8 @@
 target/
 node_modules/
 web/dist/
-web/src/wasm/
+web/src/wasm/*
+!web/src/wasm/afterstep_engine.d.ts
 .wrangler/
 .DS_Store
 web/public/levels/
