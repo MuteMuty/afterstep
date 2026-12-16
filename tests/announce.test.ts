@@ -2,7 +2,7 @@
 // Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardState, boardNews, echoBump } from "../web/src/announce.ts";
+import { boardState, boardNews, echoBump, refusedMove, sayAgain } from "../web/src/announce.ts";
 
 // A small board: a plate and a door for A, a plate and two doors for B.
 //   S . A a
@@ -110,4 +110,29 @@ test("a bump is said once, before what the board does in the same step", () => {
   // No bump, no bump news; a new board says nothing, bump or not.
   assert.equal(boardNews(before, boardState(tiles, S, B, bit("B")), ""), "");
   assert.equal(boardNews(null, before, echoBump(tiles, W, B, "R")), "");
+});
+
+// A refused move (lab#79): you tried to step and stayed put, so no time passed.
+// On the board above, right of plate A is door a and right of plate B is door b;
+// up or left from S, right from door a and down from B are off the board.
+test("a move refused by a closed door names the door", () => {
+  assert.equal(refusedMove(tiles, W, A, "R"), "Door A is closed.");
+  assert.equal(refusedMove(tiles, W, B, "R"), "Door B is closed.");
+});
+
+test("a move refused by a wall or the board's edge says a wall", () => {
+  assert.equal(refusedMove("S#..".split(""), W, S, "R"), "Wall.");
+  assert.equal(refusedMove(tiles, W, S, "U"), "Wall.");
+  assert.equal(refusedMove(tiles, W, S, "L"), "Wall.");
+  assert.equal(refusedMove(tiles, W, a, "R"), "Wall.");
+  assert.equal(refusedMove(tiles, W, B, "D"), "Wall.");
+});
+
+test("news the region already shows changes slightly, so it is read again", () => {
+  assert.equal(sayAgain("", "Wall."), "Wall.");
+  assert.equal(sayAgain("Door A opens.", "Wall."), "Wall.");
+  // The same news again gains or loses a trailing no-break space, which nobody hears.
+  assert.equal(sayAgain("Wall.", "Wall."), "Wall. ");
+  assert.equal(sayAgain("Wall. ", "Wall."), "Wall.");
+  assert.equal(sayAgain("Wall. ", "Door A is closed."), "Door A is closed.");
 });

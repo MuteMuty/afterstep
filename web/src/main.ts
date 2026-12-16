@@ -6,7 +6,7 @@ import "./style.css";
 import init, { WasmGame } from "./wasm/afterstep_engine.js";
 import { createLikes, LIKE_KEY, likeLabel, type LikeState } from "./likes";
 import { isPlainClick, parseRoute, puzzleHref, puzzleRoute, routeHash, routeTitle, shareUrl, type Route } from "./route";
-import { boardNews, boardState, echoBump, type BoardState } from "./announce";
+import { boardNews, boardState, echoBump, refusedMove, sayAgain, type BoardState } from "./announce";
 import { fetchChecked, isIndex, isLevel, type Index, type Level } from "./levels";
 import {
   archiveParts, bestResult, countHint, hintsSeen, moveHintNote, readSave, recordResult, resultLine, shareLine, winParts, winTitle,
@@ -319,6 +319,9 @@ function act(a: number) {
   const echoFrom = game.echo();
   if (!game.step(a)) {
     bump(els.player);
+    // Say what stopped you (lab#79), so a refused move isn't heard as a missed
+    // key. Nothing else changed, so the board's last news stands for the next step.
+    boardNewsEl.textContent = sayAgain(boardNewsEl.textContent ?? "", refusedMove(tiles, w, game.player(), "UDLR"[a]));
     return;
   }
   // The echo bumped: it replayed the move from `delay` steps ago and stayed put.

@@ -1,8 +1,9 @@
 // What the board says to screen readers (lab#9): plates pressed, doors opening
-// and closing, the echo appearing, and the echo bumping into a door (lab#42).
-// Ordinary steps say nothing, and a plate held down is announced once. No DOM:
-// main.ts reads the game into a BoardState after every change and puts
-// boardNews into the news live region.
+// and closing, the echo appearing, the echo bumping into a door (lab#42), and a
+// move of yours that is refused (lab#79). Ordinary steps say nothing, and a
+// plate held down is announced once. No DOM: main.ts reads the game into a
+// BoardState after every change and puts boardNews into the news live region,
+// or refusedMove when a move is refused.
 
 export type Who = "you" | "echo" | "both";
 
@@ -58,12 +59,34 @@ export function boardNews(before: BoardState | null, after: BoardState, bump = "
 
 const STEP: Record<string, [number, number]> = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
 
-/** What to say when the echo bumps: it tried to replay `move` (U, D, L or R) from
- *  cell `from` on a board `width` cells wide and stayed put, so it fell out of
- *  step. A closed door is named; anything else stopping it is a wall. */
-export function echoBump(tiles: string[], width: number, from: number, move: string): string {
+/** The door letter (A–H) that stopped a `move` (U, D, L or R) from cell `from`
+ *  on a board `width` cells wide, or "" when a wall or the board's edge did. */
+function stoppedBy(tiles: string[], width: number, from: number, move: string): string {
   const [dx, dy] = STEP[move];
   const x = (from % width) + dx, y = Math.floor(from / width) + dy;
   const c = x >= 0 && x < width && y >= 0 ? tiles[y * width + x] ?? "#" : "#";
-  return c >= "a" && c <= "h" ? `The echo bumps into door ${letter(c)}.` : "The echo bumps into a wall.";
+  return c >= "a" && c <= "h" ? letter(c) : "";
+}
+
+/** What to say when the echo bumps: it tried to replay `move` from cell `from`
+ *  and stayed put, so it fell out of step. A closed door is named; anything
+ *  else stopping it is a wall. */
+export function echoBump(tiles: string[], width: number, from: number, move: string): string {
+  const door = stoppedBy(tiles, width, from, move);
+  return door ? `The echo bumps into door ${door}.` : "The echo bumps into a wall.";
+}
+
+/** What to say when your `move` from cell `from` is refused: you stay put and
+ *  no time passes. A closed door is named; anything else stopping you is a wall. */
+export function refusedMove(tiles: string[], width: number, from: number, move: string): string {
+  const door = stoppedBy(tiles, width, from, move);
+  return door ? `Door ${door} is closed.` : "Wall.";
+}
+
+/** The text to put in a live region that shows `shown` so that `news` is read.
+ *  The same news again would be no change, and so not read: it gains or loses
+ *  a trailing no-break space instead, which nobody hears. */
+export function sayAgain(shown: string, news: string): string {
+  if (shown === news) return news + "\u00a0";
+  return news;
 }

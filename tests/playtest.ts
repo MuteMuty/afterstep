@@ -23,7 +23,10 @@
 // Screen readers (lab#42): the move counter and echo status are outside every
 // live region; in lesson 5 the live regions say nothing after a plain step,
 // the echo, plate and door news after the second, and "The echo bumps into
-// door A." when the echo bumps.
+// door A." when the echo bumps. A refused move (lab#79) is said once: Left at
+// lesson 5's start says "Wall." (again, with the region's text changed, on a
+// second press), and walking into closed door A says "Door A is closed.";
+// neither counts as a move, and Start over then says nothing.
 // Solved state: hidden while the win dialog is open; after it closes (Escape), a
 // solved line with Copy result and Next stays (the result in the status line's
 // place, the buttons in the keys hint's or d-pad's), keys nudge it, Tab reaches
@@ -1148,6 +1151,29 @@ async function lessons(browser, name, viewport, colorScheme, touch) {
     if (n === 5) {
       const outside = await page.evaluate(() => ["#moves", "#echo-status"].filter((s) => document.querySelector(s).closest("[aria-live], [role=status]")));
       if (outside.length) fail(`${name}: ${outside.join(" and ")} should be outside every live region, so plain steps say nothing`);
+      // Refused moves (lab#79): the player shakes and the news region says what stopped them.
+      const news = () => page.textContent("#board-news");
+      const expectSaid = async (label, want) => {
+        const said = (await liveText(page)).join(" | ");
+        if (said !== want) fail(`${name}: lesson 5, ${label}: the live regions should say "${want}", say "${said}"`);
+      };
+      await move("L");
+      await expectSaid("Left at the start", "Wall.");
+      const first = await news();
+      await move("L");
+      await expectSaid("Left again", "Wall.");
+      if ((await news()) === first) fail(`${name}: lesson 5, Left again: the news region's text should change so "Wall." is read again`);
+      await move("R");
+      await expectSaid("a step after a refused one", "");
+      await move("D");
+      await move("D");
+      await expectSaid("walking into closed door A", "Door A is closed.");
+      await page.screenshot({ path: join(out, `${name}-lesson5-refused.png`) });
+      const counted = (await page.textContent("#moves")).match(/Moves\s*(\d+)/)?.[1];
+      if (counted !== "2") fail(`${name}: lesson 5: refused moves should not count (Moves ${counted}, want 2)`);
+      if (touch) await page.tap("#restart");
+      else await page.keyboard.press("KeyR");
+      await expectSaid("Start over", "");
     }
     for (const [j, m] of [...sol].entries()) {
       await move(m);
