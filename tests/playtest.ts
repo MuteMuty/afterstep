@@ -1470,10 +1470,12 @@ async function fitScreens(browser, name, viewport, colorScheme, touch: boolean |
 // Laptops (lab#48): in a window too short for 40px cells (1280x520) the
 // board stops shrinking there and the page scrolls; in a tall one (1280x900)
 // the board keeps its usual size, 52% of the window's height or 64px cells.
+// With touch (lab#92) cells stop at 40px too, from 520 to 620px tall.
 async function laptopEdges(browser) {
-  for (const viewport of [{ width: 1280, height: 520 }, { width: 1280, height: 900 }]) {
-    const name = `laptop-${viewport.width}x${viewport.height}`;
-    const page = await newPage(browser, { viewport, colorScheme: "light" });
+  for (const [height, touch] of [[520, false], [900, false], [520, true], [560, true], [600, true], [620, true]] as const) {
+    const viewport = { width: 1280, height };
+    const name = `laptop-${viewport.width}x${viewport.height}${touch ? "-touch" : ""}`;
+    const page = await newPage(browser, { viewport, colorScheme: "light", hasTouch: touch });
     page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
     await page.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("afterstep:v1", JSON.stringify({ learned: true, results: {} })));
     for (const [label, hash] of [["lesson 4", "#/learn/4"], ["today's puzzle", ""], [`the largest past puzzle (${LARGEST.rows} rows)`, `#/puzzle/${LARGEST.date}`]]) {
@@ -1483,7 +1485,7 @@ async function laptopEdges(browser) {
         fail(`${name}: board never rendered for ${label}`);
         continue;
       }
-      const at = await playBoxes(page, false);
+      const at = await playBoxes(page, touch);
       const rows = await page.evaluate(() => Number(getComputedStyle(document.querySelector<HTMLElement>(".board-wrap")).getPropertyValue("--rows")));
       if (viewport.height === 900) {
         const usual = Math.min(64, (0.52 * viewport.height) / rows);
@@ -1495,8 +1497,8 @@ async function laptopEdges(browser) {
         if (at.pad.bottom <= viewport.height) console.log(`${name}: ${label} fits with cells of ${at.cell.toFixed(1)}px`);
         else {
           const scrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight);
-          if (!scrolls) fail(`${name}: ${label}: the keys hint ends at ${Math.round(at.pad.bottom)}px but the page doesn't scroll`);
-          console.log(`${name}: ${label}: cells ${at.cell.toFixed(1)}px, the page scrolls to the keys hint at ${Math.round(at.pad.bottom)}px`);
+          if (!scrolls) fail(`${name}: ${label}: the ${padName(touch)} ends at ${Math.round(at.pad.bottom)}px but the page doesn't scroll`);
+          console.log(`${name}: ${label}: cells ${at.cell.toFixed(1)}px, the page scrolls to the ${padName(touch)} at ${Math.round(at.pad.bottom)}px`);
         }
       }
       if (label.startsWith("the largest")) await page.screenshot({ path: join(out, `${name}-largest.png`) });
