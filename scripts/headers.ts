@@ -59,9 +59,26 @@ export const revalidates = (cc: string | null) =>
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Check a deployed site's Cache-Control headers with GET and HEAD requests only. Returns the problems found. */
+/** What went wrong with a request: fetch says only "fetch failed" and keeps the reason in its cause. */
+function reason(e: unknown): string {
+  const { message, cause } = e as { message?: string; cause?: { message?: string; code?: string } };
+  return cause?.message || cause?.code || message || String(e);
+}
+
+/** Check a deployed site's Cache-Control headers with GET and HEAD requests only. Returns the problems
+ *  found, one of them that the site can't be checked if its address is wrong or it doesn't answer. */
 export async function checkSite(base: string, fetchFn: Fetch = fetch): Promise<string[]> {
+  if (!URL.canParse(base) || !/^https?:$/.test(new URL(base).protocol)) return [`"${base}" isn't a web address like https://afterstep.brightloopapps.com`];
   const problems: string[] = [];
+  try {
+    await checkPages(base, fetchFn, problems);
+  } catch (e) {
+    problems.push(`${base}: could not be checked (${reason(e)})`);
+  }
+  return problems;
+}
+
+async function checkPages(base: string, fetchFn: Fetch, problems: string[]): Promise<void> {
   const url = (path: string) => new URL(path, base).href;
   const get = async (path: string, method = "GET") => {
     const res = await fetchFn(url(path), { method, redirect: "manual" });
@@ -99,5 +116,4 @@ export async function checkSite(base: string, fetchFn: Fetch = fetch): Promise<s
     problems.push("/levels/index.json: not the puzzle index");
   }
   if (latest) mustRevalidate(`/levels/daily/${latest}.json`, (await get(`/levels/daily/${latest}.json`)).cc);
-  return problems;
 }
