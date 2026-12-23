@@ -306,7 +306,11 @@ button.link {
   font-weight: 600;
   text-decoration: underline 2px var(--sun);
   text-underline-offset: 4px;
+  position: relative;
 }
+/* A 44px target over the 24px status line (lab#105): it reaches down to the
+   controls and up over the board's edge, and takes no room. */
+button.link::before { content: ""; position: absolute; inset: -12px 0 -8px; }
 button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow); }
 .controls { display: flex; justify-content: center; gap: 0.5rem; margin-top: 0.9rem; }
 .dpad {
