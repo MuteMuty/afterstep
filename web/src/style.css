@@ -10,11 +10,10 @@
    keep the browser's defaults and everything below applies as it is. */
 
 :root {
-  /* Colours with a role in the design system come from Afterstep's theme
-     (src/_bl/theme.css), which switches with the device's light/dark setting
-     just as this file does. The board's own colours (walls, cells, the four
-     letters) have no role there, so they stay here. The fonts
-     (--font-display, --font-body) come from the theme too. */
+  /* Every colour comes from Afterstep's theme (src/_bl/theme.css), which switches
+     with the device's light/dark setting: the roles, and as theme extras
+     (--c-x-*) your sun, your echo's ghost, the board (walls, cells) and the
+     four letters. The fonts (--font-display, --font-body) come from the theme too. */
   --paper: var(--c-paper);
   --paper-deep: var(--c-paper-2);
   --ink: var(--c-ink);
@@ -25,30 +24,21 @@
   --ghost: var(--c-x-ghost);
   --exit: var(--c-ink);
   --focus: var(--c-focus);
-  --wall: #2a5797;
-  --wall-edge: #3d6cae;
-  --cell: #163d73;
-  --l0: #ff9e8a; /* a: coral */
-  --l1: #b6ef84; /* b: lime */
-  --l2: #dcb1ff; /* c: lilac */
-  --l3: #ffe27d; /* d: straw */
+  --wall: var(--c-x-wall);
+  --wall-edge: var(--c-x-wall-edge);
+  --cell: var(--c-x-cell);
+  /* The four letters; by day deep enough for 4.5:1 on a tile, and a tile's colour on them
+     (tests/contrast.test.ts). */
+  --l0: var(--c-x-l0); /* a: coral */
+  --l1: var(--c-x-l1); /* b: lime */
+  --l2: var(--c-x-l2); /* c: lilac */
+  --l3: var(--c-x-l3); /* d: straw */
   --radius: 10px;
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
-    --wall: #9fb6d1;
-    --wall-edge: #88a2c2;
-    --cell: #f4f8fb;
-    /* Deep enough for letters to reach 4.5:1 on a tile, and a tile's colour on them
-       (tests/contrast.test.ts). */
-    --l0: #c0402b;
-    --l1: #357a19;
-    --l2: #8a4fd0;
-    --l3: #8a6800;
-    color-scheme: light;
-  }
+  :root { color-scheme: light; }
 }
 
 * { box-sizing: border-box; }
@@ -528,7 +518,7 @@ dialog {
   max-width: min(92vw, 380px);
   text-align: center;
 }
-dialog::backdrop { background: rgba(5, 15, 35, 0.6); }
+dialog::backdrop { background: var(--c-x-scrim); }
 dialog h2 { font-family: var(--font-display); font-weight: 400; font-size: 2rem; margin: 0 0 0.25rem; }
 /* The result breaks only between its phrases ("Par is 16." stays whole) and is
    balanced, so no line is left with one word ("16.") on its own (lab#55). */
