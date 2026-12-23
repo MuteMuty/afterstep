@@ -121,6 +121,7 @@ test("checkSite names a bad or unreachable address in one line (lab#140)", async
   }
   const down = async () => { throw new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND example.test") }); };
   assert.deepEqual(await checkSite("https://example.test", down), ["https://example.test: could not be checked (getaddrinfo ENOTFOUND example.test)"]);
+  assert.equal((await checkSite("https://example.test", () => Promise.reject(undefined))).length, 1);
 });
 
 test("checkSite keeps the problems it found before the site stopped answering", async () => {
