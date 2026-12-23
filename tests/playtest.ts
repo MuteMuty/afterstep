@@ -63,6 +63,8 @@
 // Nudges (lab#29): at each of those sizes today's nudge, shown by tapping Hint,
 // and every lesson's and daily's nudge (from the engine build the page uses)
 // fit the status line on one line with room to spare.
+// The undo offer in lesson 4 can be tapped 44px tall on touch (lab#105) at 390,
+// 360 and 320px wide and in landscape, on one line, and moves nothing.
 // Touch targets (nav, controls, d-pad) are at least 44px tall; on a touch
 // phone so too (lab#49) the brand link, the footer's heart, and in lesson 1 and
 // today's puzzle Copy result and Next (Next lesson) in the win dialog and the
@@ -680,6 +682,44 @@ async function touchControls(browser, name, viewport) {
   const undone = await box();
   if (undone.dpad?.top !== playing.dpad.top) fail(`${name}: after Undo the d-pad should be back where it was (${JSON.stringify(playing.dpad)} -> ${JSON.stringify(undone.dpad)})`);
   await page.close();
+}
+
+// The undo offer on touch (lab#105): its tap area, found by asking what's under
+// each pixel, is 44px or more tall and covers none of the controls; showing it
+// moves nothing, and it fits one line. A tap near its top edge takes it.
+async function undoOffer(browser, name) {
+  for (const [width, height] of [[390, 844], [360, 640], [320, 568], [844, 390]]) {
+    const at = `${name}-${width}`;
+    const page = await newPage(browser, { viewport: { width, height }, hasTouch: true, isMobile: true });
+    page.on("pageerror", (e) => fail(`${at}: page error: ${e.message}`));
+    await page.goto(`${base}/#/learn/4`, { waitUntil: "networkidle" });
+    await page.waitForSelector(".cell", { timeout: 8000 });
+    await play(page, "RDDD..UD..");
+    const boxes = () => page.evaluate(() => [".board-wrap", "#board", ".status-row", ".controls", ".dpad"].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return `${s} ${b.left},${b.top} ${b.width}x${b.height}`; }).join("; "));
+    const before = await boxes();
+    await page.tap("#hint");
+    await page.waitForSelector("#hint-note button");
+    const after = await boxes();
+    if (after !== before) fail(`${at}: the undo offer moved the screen (${before} -> ${after})`);
+    const got = await page.evaluate(() => {
+      const n = document.querySelector<HTMLElement>("#hint-note"), b = n.querySelector("button"), r = b.getBoundingClientRect(), x = r.left + r.width / 2;
+      const hits = [];
+      for (let y = Math.floor(r.top) - 40; y < r.bottom + 40; y++) if (document.elementFromPoint(x, y + 0.5) === b) hits.push(y);
+      const t = document.createRange();
+      t.selectNodeContents(n);
+      const text = t.getBoundingClientRect(), box = n.getBoundingClientRect(), c = document.querySelector(".controls").getBoundingClientRect();
+      return { x, top: hits[0], tall: hits.length, bottom: hits.at(-1), controls: c.top, lines: Math.round(text.height / parseFloat(getComputedStyle(n).lineHeight)), inside: text.left >= box.left - 0.5 && text.right <= box.right + 0.5, wide: document.documentElement.scrollWidth > innerWidth };
+    });
+    if (got.tall < 44) fail(`${at}: the undo offer's tap area is ${got.tall}px tall, under 44px`);
+    if (got.bottom >= got.controls) fail(`${at}: the undo offer's tap area covers the controls`);
+    if (got.lines !== 1 || !got.inside || got.wide) fail(`${at}: the undo offer should fit one line, got ${JSON.stringify(got)}`);
+    await page.screenshot({ path: join(out, `${at}.png`) });
+    await page.touchscreen.tap(got.x, got.top + 2);
+    const moves = (await page.textContent("#moves")).match(/Moves\s*(\d+)/)?.[1];
+    if (moves !== "7") fail(`${at}: tapping the top of the undo offer should go back to move 7, at ${moves}`);
+    console.log(`${at}: the undo offer's tap area is ${got.tall}px tall`);
+    await page.close();
+  }
 }
 
 // Hints: follow them through lessons 1-3 (each solved in its shortest number of
@@ -2796,6 +2836,7 @@ try {
   await session(await fresh(), "desktop-dark", { width: 1280, height: 900 }, "dark");
   await session(await fresh(), "phone-light", { width: 390, height: 844 }, "light");
   await touchControls(await fresh(), "phone-touch", { width: 390, height: 844 });
+  await undoOffer(await fresh(), "undo-offer");
   await hintFlow(await fresh(), "desktop-hints", { width: 1280, height: 900 });
   await oldSave(await fresh(), "old-save", { width: 390, height: 844 });
   await winWrap(await fresh());
