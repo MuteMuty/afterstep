@@ -47,7 +47,9 @@
 // and the largest past puzzle, light and dark, with cells of 40px or more; at
 // 1280x520 cells stay at 40px or more and the page scrolls instead; at 1280x900
 // the board keeps its usual size. So too at 1280x600 and 1280x560 (lab#93),
-// where the header and title are compact.
+// where the header and title are compact. With touch (lab#92), a touchscreen
+// laptop and a desktop after its first touch fit the d-pad at 1280x700 and
+// 1366x650 the same way.
 // Past puzzles (lab#64): at 320x568, 360x640, 390x844 and 480x844, light and
 // dark, with solved and hinted rows, no row's puzzle number or date breaks, no
 // words in a row touch, rows are 44px or taller and nothing scrolls sideways;
@@ -1080,7 +1082,7 @@ const LESSONS = ["RRRRR", "RRLDDD", "RRRRLLLDUDDD", "RRLDDDDD", "RRLDDDDDR"];
 // or laptop (lab#48): with touch the d-pad, without it the keys hint ("pad").
 const FIT = ["board", "status", "controls", "pad"];
 const padName = (touch) => (touch ? "d-pad" : "keys hint");
-const playBoxes = (page, touch = true) => page.evaluate((sel) => {
+const playBoxes = (page, touch: boolean | "first" = true) => page.evaluate((sel) => {
   const out = { scrollY: window.scrollY, width: window.innerWidth, height: window.innerHeight, cell: document.querySelector(".cell").getBoundingClientRect().width };
   for (const [k, s] of Object.entries(sel)) {
     const b = document.querySelector(String(s)).getBoundingClientRect();
@@ -1251,10 +1253,10 @@ async function lessons(browser, name, viewport, colorScheme, touch) {
 // every other level's nudge, put in the same place, fit the status line on one
 // line with 6% of it to spare (for wider system fonts), without moving the
 // d-pad (or keys hint) or scrolling sideways.
-async function nudgesFit(page, name, touch = true) {
+async function nudgesFit(page, name, touch: boolean | "first" = true) {
   const dpad = () => page.evaluate((s) => document.querySelector<HTMLElement>(s).getBoundingClientRect().top + window.scrollY, touch ? ".dpad" : ".keys");
   const before = await dpad();
-  if (touch) await page.tap("#hint");
+  if (touch === true) await page.tap("#hint");
   else await page.click("#hint");
   await page.waitForSelector("#hint-note:not([hidden])");
   const real = await page.textContent("#hint-note");
@@ -1290,16 +1292,19 @@ const WEBKIT_BLOCKED = /^Web Inspector blocked \S+ from loading$/;
 // and still does late in today's puzzle (once the echo follows), with the
 // board the same size. In landscape the board sits beside the controls.
 // Laptops (lab#48), without touch: the same with the keys hint, also in the
-// largest past puzzle, with cells of 40px or more.
-async function fitScreens(browser, name, viewport, colorScheme, touch = true) {
-  const page = await newPage(browser, { viewport, colorScheme, hasTouch: touch, isMobile: touch });
+// largest past puzzle, with cells of 40px or more. With touch on a laptop
+// (lab#92) the same with the d-pad: "first" is a screen that reports a mouse
+// until its first touch.
+async function fitScreens(browser, name, viewport, colorScheme, touch: boolean | "first" = true) {
+  const laptop = viewport.width > 600 && viewport.height > 500;
+  const page = await newPage(browser, { viewport, colorScheme, hasTouch: touch === true, isMobile: touch === true && !laptop });
   page.on("console", (m) => m.type() === "error" && fail(`${name}: console error: ${m.text()}`));
   page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
-  const landscape = touch && viewport.width > viewport.height;
+  const landscape = touch && !laptop && viewport.width > viewport.height;
   // A returning player, so the bare URL opens today's puzzle rather than the lessons.
   await page.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("afterstep:v1", JSON.stringify({ learned: true, results: {} })));
   const screens = [...LESSONS.map((_, i) => [`lesson ${i + 1}`, `#/learn/${i + 1}`]), ["today's puzzle", ""]];
-  if (!touch) screens.push([`the largest past puzzle (${LARGEST.rows} rows)`, `#/puzzle/${LARGEST.date}`]);
+  if (laptop) screens.push([`the largest past puzzle (${LARGEST.rows} rows)`, `#/puzzle/${LARGEST.date}`]);
   for (const [label, hash] of screens) {
     await page.goto("about:blank");
     await page.goto(`${base}/${hash}`, { waitUntil: "networkidle" }).catch((e) => fail(`${name}: could not load ${base}/${hash}: ${e.message}`));
@@ -1309,10 +1314,11 @@ async function fitScreens(browser, name, viewport, colorScheme, touch = true) {
     }
     const sub = await page.textContent("#level-sub");
     if (hash.startsWith("#/learn/") ? sub !== `Lesson ${hash.at(-1)} of 5` : !(await page.textContent("#level-title")).startsWith("Puzzle ")) fail(`${name}: ${hash || "/"} opened "${sub}"`);
+    if (touch === "first") await page.evaluate(() => document.body.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true })));
     const at = await playBoxes(page, touch);
     expectFits(name, label, at);
-    if (!touch && at.cell < LAPTOP_CELL - 0.5) fail(`${name}: ${label}: cells are ${at.cell.toFixed(1)}px, below ${LAPTOP_CELL}px`);
-    if (!touch) console.log(`${name}: ${label} fits, keys hint ends at ${Math.round(at.pad.bottom)}px of ${viewport.height}, cells ${at.cell.toFixed(1)}px`);
+    if (laptop && at.cell < LAPTOP_CELL - 0.5) fail(`${name}: ${label}: cells are ${at.cell.toFixed(1)}px, below ${LAPTOP_CELL}px`);
+    if (laptop) console.log(`${name}: ${label}: ${padName(touch)} ends at ${Math.round(at.pad.bottom)}px of ${viewport.height}, cells ${at.cell.toFixed(1)}px`);
     if (label.startsWith("the largest")) await page.screenshot({ path: join(out, `${name}-largest.png`) });
     if (landscape && at.board.right > Math.min(at.controls.left, at.pad.left) + 0.5) fail(`${name}: ${label}: the board should sit beside the controls`);
     if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) fail(`${name}: ${label} scrolls sideways`);
@@ -2769,6 +2775,8 @@ try {
     await fitScreens(await fresh(), `fit-${w}x${h}`, { width: w, height: h }, w > h ? "dark" : "light");
   for (const [w, h] of [[1280, 700], [1366, 650], [1280, 600], [1280, 560]])
     for (const scheme of ["light", "dark"]) await fitScreens(await fresh(), `laptop-fit-${w}x${h}-${scheme}`, { width: w, height: h }, scheme, false);
+  for (const [w, h] of [[1280, 700], [1366, 650]])
+    for (const touch of [true, "first"] as const) await fitScreens(await fresh(), `laptop-${touch === "first" ? "first-touch" : "touch"}-${w}x${h}`, { width: w, height: h }, "light", touch);
   await laptopEdges(await fresh());
   await archiveRows(await fresh());
   await coldLoadShift(await fresh());
