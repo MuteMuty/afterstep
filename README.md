@@ -16,7 +16,7 @@ The first BrightLoop Lab project, launched on 10 Nov 2026. I designed the game a
 |---|---|
 | `engine/` (Rust) | The rules, a breadth-first **solver**, and a seeded **level generator**. Compiled to WebAssembly for the browser, so the game and the generator share one source of truth. |
 | `engine/src/bin/gen.rs` | CLI that generates each day's puzzle, proves it's solvable, proves it **can't** be solved without the echo, and records par (the optimal move count). |
-| `web/` (TypeScript, Vite) | A small, dependency-free front end: ~40 KB gzipped including the engine. |
+| `web/` (TypeScript, Vite) | A small, dependency-free front end. |
 | `levels/` | Hand-made lessons and generated daily puzzles, all verified by the solver. |
 | `web/src/analytics*.ts` | Counts page views and puzzles started and finished through the lab's shared analytics script, with no cookies. The [privacy note](https://lab.brightloopapps.com/privacy) lists what's counted. |
 
@@ -69,6 +69,15 @@ Files in `/assets/` are named after a hash of their content (the font too), so t
 ```sh
 node scripts/check-headers.ts https://afterstep.brightloopapps.com
 ```
+
+## Tech
+
+- **Rust, compiled to WebAssembly** with wasm-bindgen: the rules, the solver and the level generator.
+- **TypeScript and Vite**: the page, with no framework and no runtime dependencies. Node runs the scripts and tests directly.
+- **Playwright**: the playtest, in Brave and in WebKit.
+- **Cloudflare Workers** (static assets): hosting. There is no server code.
+
+On 23 Dec 2026 the page's script and the engine were 39 KB gzipped together, and everything the page loads from Afterstep to draw a puzzle, styles and font included, was 74 KB.
 
 ## Status
 
