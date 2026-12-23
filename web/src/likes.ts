@@ -4,6 +4,7 @@
 // nothing about the visitor is sent. Every open tab shares that receipt, and the
 // page calls sync() when another tab changes it (lab#37). A tab stores the server's
 // count with the receipt, so the others show that count rather than guess (lab#68).
+// An unlike leaves just that count behind, for the same reason (lab#151).
 
 export const LIKE_KEY = "afterstep:like";
 const RECEIPT = /^[0-9a-f]{32}$/;
@@ -48,6 +49,7 @@ const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : n
 function readStored(storage: Store | null): { receipts: string[]; total: number | null } {
   try {
     const v = JSON.parse(storage?.getItem(LIKE_KEY) ?? "null");
+    if (v?.liked === false) return { receipts: [], total: num(v.total) };
     if (!v || v.liked !== true || !isReceipt(v.receipt)) return { receipts: [], total: null };
     const extra: string[] = Array.isArray(v.extra) ? v.extra.filter((r: unknown) => isReceipt(r) && r !== v.receipt) : [];
     return { receipts: [v.receipt, ...extra], total: num(v.total) };
@@ -60,6 +62,8 @@ export function createLikes({ fetch, storage, api, project, onChange, timeoutMs 
   const state: LikeState = { ready: false, liked: false, count: 0, busy: false, note: "" };
   // This page's copy of the receipts, so a like can be taken back even where storage can't be used.
   let receipts = readStored(storage).receipts;
+  // Storage can't be used: only this page's copy counts.
+  let unstored = !storage;
   // Another tab changed the stored like while a press here was on its way.
   let missed = false;
 
@@ -72,9 +76,17 @@ export function createLikes({ fetch, storage, api, project, onChange, timeoutMs 
     receipts = rs;
     try {
       if (rs.length) storage?.setItem(LIKE_KEY, JSON.stringify({ liked: true, receipt: rs[0], ...(rs.length > 1 && { extra: rs.slice(1) }), ...(total !== null && { total }) }));
+      else if (total !== null) storage?.setItem(LIKE_KEY, JSON.stringify({ liked: false, total }));
       else storage?.removeItem(LIKE_KEY);
-    } catch {}
+    } catch {
+      unstored = true;
+    }
   };
+  // The receipts this browser holds now. Read again at each change, so what another tab
+  // stored meanwhile is never overwritten.
+  const held = () => (unstored ? receipts : readStored(storage).receipts);
+  const keep = (r: string, total: number | null) => remember([...held().filter((h) => h !== r), r], total);
+  const drop = (r: string, total: number | null) => remember(held().filter((h) => h !== r), total);
   // Never sends cookies; gives up when the API is slow.
   const call = (path: string, init: RequestInit = {}) =>
     fetch(`${api}/api/likes${path}`, { ...init, credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
@@ -109,26 +121,26 @@ export function createLikes({ fetch, storage, api, project, onChange, timeoutMs 
     if (!state.ready || state.busy) return;
     const wasLiked = state.liked;
     const before = state.count;
-    const sent = receipts;
     missed = false;
     set({ liked: !wasLiked, count: before + (wasLiked ? -1 : 1), busy: true, note: "" });
     let status = 0;
     let n: number | null = null;
-    if (wasLiked && sent.length) {
-      // Take back every like this browser holds.
-      const kept: string[] = [];
-      for (const r of sent) {
+    if (wasLiked && receipts.length) {
+      // Take back every like this browser holds, also one another tab stores meanwhile.
+      const tried = new Set<string>();
+      let taken = 0;
+      for (let r: string | undefined = receipts[0]; r; r = held().find((h) => !tried.has(h))) {
+        tried.add(r);
         const res = await unlike(r);
         n = total(res.data) ?? n;
-        if (!gone(res.status)) {
-          kept.push(r);
-          status = res.status;
-        }
+        if (gone(res.status)) {
+          taken++;
+          drop(r, n);
+        } else status = res.status;
       }
-      if (kept.length < sent.length) {
-        remember(kept, n);
-        set(kept.length
-          ? { liked: true, count: n ?? before - (sent.length - kept.length), busy: false, note: noteFor(status) }
+      if (taken) {
+        set(receipts.length
+          ? { liked: true, count: n ?? before - taken, busy: false, note: noteFor(status) }
           : { liked: false, count: n ?? before - 1, busy: false });
         missed = false;
         return;
@@ -139,35 +151,43 @@ export function createLikes({ fetch, storage, api, project, onChange, timeoutMs 
       n = total(res.data);
       const mine = (res.data as { receipt?: unknown } | null)?.receipt;
       if (status === 200 && typeof mine === "string") {
-        const theirs = readStored(storage).receipts;
-        if (!theirs.length || theirs.includes(mine)) {
-          remember([mine], n);
+        if (held().every((h) => h === mine)) {
+          keep(mine, n);
           set({ liked: true, count: n ?? before + 1, busy: false });
         } else {
           // Another tab's like landed while this one was on its way, and the server took both:
-          // take this one back so the browser holds one like. If that doesn't go through, keep
-          // both receipts so an unlike takes back both. Either way, store the server's count
-          // so the other tab shows it too.
+          // take this one back so the browser holds one like. Both receipts are stored first,
+          // with the count the take-back leaves, so if this tab closes on the way an unlike
+          // still takes back both. If the take-back doesn't go through they both stay. Either
+          // way, store the server's count so the other tabs show it too. The other tab may
+          // unlike meanwhile, so what is held is read again after.
+          keep(mine, n === null ? null : n - 1);
           const back = await unlike(mine);
-          if (gone(back.status)) n = total(back.data) ?? (n === null ? null : n - 1);
-          // Read again: the other tab may have unliked meanwhile.
-          const keep = gone(back.status) ? readStored(storage).receipts : [...readStored(storage).receipts, mine];
-          remember(keep, n);
-          set({ liked: keep.length > 0, count: n ?? before + (keep.length ? 1 : 0), busy: false });
+          if (gone(back.status)) {
+            n = total(back.data) ?? (n === null ? null : n - 1);
+            drop(mine, n);
+          } else if (held().includes(mine)) keep(mine, n);
+          else {
+            // Another tab's unlike took this one back too.
+            receipts = held();
+            n = readStored(storage).total ?? n;
+          }
+          set({ liked: receipts.length > 0, count: n ?? before + (receipts.length ? 1 : 0), busy: false });
         }
         missed = false;
         return;
       }
     }
-    const now = readStored(storage).receipts;
-    if (missed && !!now.length !== wasLiked) {
+    const now = readStored(storage);
+    if (missed && !!now.receipts.length !== wasLiked) {
       // It didn't go through, but another tab's like or unlike did meanwhile: show that one,
-      // on the server's count if it sent one (it already includes that tab's change).
-      receipts = now;
-      set({ liked: !wasLiked, count: n ?? before + (wasLiked ? -1 : 1), busy: false });
+      // on the server's count if it sent one (it already includes that tab's change), or on
+      // the count that tab stored.
+      receipts = now.receipts;
+      set({ liked: !wasLiked, count: n ?? now.total ?? before + (wasLiked ? -1 : 1), busy: false });
     } else {
-      if (missed && now.length) receipts = now;
-      set({ liked: wasLiked, count: n ?? before, busy: false, note: noteFor(status) });
+      if (missed && now.receipts.length) receipts = now.receipts;
+      set({ liked: wasLiked, count: n ?? (missed ? now.total : null) ?? before, busy: false, note: noteFor(status) });
     }
     missed = false;
   }
