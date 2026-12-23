@@ -60,6 +60,11 @@ function prettyDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 }
+/** The same without the full names, for narrow phones: "Wed, Nov 18". */
+function shortDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
 function streak(): number {
   let n = 0;
   const d = new Date();
@@ -546,7 +551,7 @@ function openArchive() {
         const best = bestResult(save, d.date);
         a.href = puzzleHref(d.date);
         a.dataset.date = d.date;
-        a.innerHTML = `<span><span>Puzzle ${d.id}</span> <span class="meta">${prettyDate(d.date)}</span></span>` +
+        a.innerHTML = `<span><span>Puzzle ${d.id}</span> <span class="meta date" data-short="${shortDate(d.date)}"><span>${prettyDate(d.date)}</span></span></span>` +
           `<span class="meta">${TIER[d.tier]}${best ? `, <span class="done">${archiveParts(best).map((t) => `<span>${t}</span>`).join(" ")}</span>` : ""}</span>`;
         a.onclick = (e) => {
           if (!isPlainClick(e)) return;

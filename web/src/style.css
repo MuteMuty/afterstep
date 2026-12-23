@@ -519,11 +519,19 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
 .archive li a > :first-child > span { white-space: nowrap; }
 .archive li a { column-gap: 0.75rem; }
 .archive li a > :last-child { text-align: right; }
-/* Phones: a result that doesn't fit beside the date takes the next line, on the
-   right, so the date never squeezes or touches it (lab#64). */
+/* Phones: every row is two lines, the puzzle and its date, then the result, so
+   the list has one rhythm (lab#143). The result's text shrinks a little on
+   narrow ones, so the longest ("Devious, solved in 20, including 12 hints")
+   keeps to its line. */
 @media (max-width: 600px) {
-  .archive li a { flex-wrap: wrap; }
-  .archive li a > :last-child { margin-left: auto; }
+  .archive li a { flex-direction: column; }
+  .archive li a > :last-child { text-align: left; font-size: min(1rem, (100vw - 4.5rem) / 19); line-height: 1.5rem; }
+}
+/* Below 360px the date shows short ("Wed, Nov 18"), so it stays beside "Puzzle 9";
+   screen readers still get the full one. */
+@media (width < 360px) {
+  .archive .date::before { content: attr(data-short); content: attr(data-short) / ""; }
+  .archive .date > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 /* ---------- loading (lab#40) ---------- */

@@ -57,7 +57,9 @@
 // Past puzzles (lab#64): at 320x568, 360x640, 390x844 and 480x844, light and
 // dark, with solved and hinted rows, no row's puzzle number or date breaks, no
 // words in a row touch, rows are 44px or taller and nothing scrolls sideways;
-// at 1280x900 each result stays beside its date.
+// at 1280x900 each result stays beside its date. From 320 to 480px every row is
+// the same height, its puzzle and date on one line and its result on the next
+// (lab#143); at 320px the date shows short, and links are still named in full.
 // Layout shift (lab#63): a cold load of lesson 1 and of today's puzzle at
 // 390x844 (with and without touch) and 1280x900 has a cumulative layout shift
 // of 0.05 or less, measured by a buffered layout-shift PerformanceObserver
@@ -1505,7 +1507,8 @@ async function laptopEdges(browser) {
 // with hints (one with 12). At each size, no row's "Puzzle N" or date breaks,
 // no two words in a row touch (words of its two columns keep 8px apart on a
 // line, others 2px), rows are 44px or taller and the page doesn't scroll
-// sideways. At 1280x900 each row's result stays beside the date.
+// sideways. At 1280x900 each row's result stays beside the date; on phones it's
+// always on the line below, and all rows are the same height (lab#143).
 async function archiveRows(browser) {
   const dates = readdirSync(join(repo, "levels/daily")).map((f) => f.replace(".json", "")).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort();
   const results = {}, bestHints = {};
@@ -1515,7 +1518,7 @@ async function archiveRows(browser) {
     if (i % 3 === 2) bestHints[d] = i === 2 ? 12 : 2;
   });
   const saved = JSON.stringify({ learned: true, results, bestHints });
-  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [480, 844], [1280, 900]])
+  for (const [width, height] of [[320, 568], [359, 640], [360, 640], [390, 844], [430, 932], [480, 844], [1280, 900]])
     for (const colorScheme of width === 1280 ? ["dark"] : ["light", "dark"]) {
       const name = `past-rows-${width}x${height}-${colorScheme}`;
       const page = await newPage(browser, { viewport: { width, height }, colorScheme });
@@ -1573,7 +1576,8 @@ async function archiveRows(browser) {
             const [l, r] = [...a.children].map((c) => c.getBoundingClientRect());
             return {
               text: a.textContent, num, date, numLines: lines(a, num), dateLines: lines(a, date), touching,
-              height: a.getBoundingClientRect().height, sideBySide: Math.abs(l.top - r.top) < 2,
+              height: a.getBoundingClientRect().height, sideBySide: Math.abs(l.top - r.top) < 2, below: r.top >= l.bottom - 0.5,
+              headLines: Math.round(l.height / parseFloat(getComputedStyle(a).lineHeight)), short: getComputedStyle(a.querySelector(".date") ?? a, "::before").content,
             };
           }),
         };
@@ -1587,6 +1591,14 @@ async function archiveRows(browser) {
         if (width === 1280 && !row.sideBySide) fail(`${name}: the result should stay beside the date at 1280px ("${row.text}")`);
       }
       const heights = got.rows.map((r) => Math.round(r.height));
+      if (width <= 480) {
+        if (new Set(heights).size !== 1) fail(`${name}: every row should be the same height, got ${[...new Set(heights)].join(", ")}px`);
+        for (const row of got.rows) {
+          if (!row.below || row.headLines !== 1) fail(`${name}: "${row.text}" should be its puzzle and date on one line (${row.headLines}) with the result below (${row.below})`);
+          if (width < 360 ? !/^"\w{3},? /.test(row.short) : row.short !== "none") fail(`${name}: "${row.text}" ${width < 360 ? "should show a short date" : "should show its date in full"}, got ${row.short}`);
+        }
+        if (!(await page.getByRole("link", { name: got.rows[0].date }).count())) fail(`${name}: "${got.rows[0].text}" should be named with its full date for screen readers`);
+      }
       console.log(`${name}: ${got.rows.length} rows, ${Math.min(...heights)}-${Math.max(...heights)}px tall, checked`);
       if (colorScheme === "light" || width === 1280) await page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
       await page.close();
