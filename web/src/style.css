@@ -551,6 +551,12 @@ dialog h2 { font-family: var(--font-display); font-weight: 400; font-size: 2rem;
 #win-body { text-wrap: balance; }
 #win-body > span { white-space: nowrap; }
 .win-actions { display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem; }
+/* Small phones (lab#106): narrower sides, so each button keeps to one line; wider fonts stack the buttons. */
+@media (width < 360px) {
+  dialog { padding-inline: 1rem; }
+  .win-actions { flex-wrap: wrap; }
+  .win-actions button { padding-inline: 0.8rem; white-space: nowrap; }
+}
 
 /* The footer is the design system's (bl-footer); its links in the sentence are underlined there. */
 .foot { position: relative; }
