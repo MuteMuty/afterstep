@@ -1831,7 +1831,7 @@ async function likesFlow(browser) {
   h = await heart();
   if (h.pressed !== "false" || h.label !== "Like Afterstep, 12 likes") fail(`${name}: unliking should show 12, not pressed (got ${JSON.stringify(h)})`);
   s = await stored();
-  if (JSON.stringify(s) !== JSON.stringify({ liked: false, total: 12 })) fail(`${name}: unliking should forget the receipt and keep only the count, for other tabs (stored ${JSON.stringify(s)})`);
+  if (s?.liked !== false || s.total !== 12 || s.receipt || s.extra) fail(`${name}: unliking should forget the receipt and keep only the count, for other tabs (stored ${JSON.stringify(s)})`);
   if ((await desk.evaluate(() => document.activeElement.id)) !== "board") fail(`${name}: clicking the heart should hand focus back to the board`);
 
   // A later day: like, then pretend the date moved on. The receipt has no date, so unlike still works.
