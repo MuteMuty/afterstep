@@ -23,7 +23,8 @@
 // Screen readers (lab#42): the move counter and echo status are outside every
 // live region; in lesson 5 the live regions say nothing after a plain step,
 // the echo, plate and door news after the second, and "The echo bumps into
-// door A." when the echo bumps. A refused move (lab#79) is said once: Left at
+// door A." when the echo bumps, with the region's text changed when it bumps the
+// same door again on the next step (lab#161). A refused move (lab#79) is said once: Left at
 // lesson 5's start says "Wall." (again, with the region's text changed, on a
 // second press), and walking into closed door A says "Door A is closed.";
 // neither counts as a move, and Start over then says nothing.
@@ -1269,15 +1270,20 @@ async function lessons(browser, name, viewport, colorScheme, touch) {
     }
     for (const [j, m] of [...sol].entries()) {
       await move(m);
+    let firstBump = "";
       if (j === sol.length - 2) await fits(`lesson ${n}, before its last move`);
       // Lesson 5 (lab#42): what screen readers hear after a plain step, the
-      // echo arriving as you press plate A, and the echo's bump on move 7.
-      if (n === 5 && (j === 0 || j === 1 || j === 6)) {
-        const want = ["", "Your echo appears. You press plate A. Door A opens.", "", "", "", "", "The echo bumps into door A."][j];
+      // echo arriving as you press plate A, and the echo's bumps on moves 7 and 8.
+      if (n === 5 && (j === 0 || j === 1 || j === 6 || j === 7)) {
+        const want = ["", "Your echo appears. You press plate A. Door A opens.", "", "", "", "", "The echo bumps into door A.", "The echo bumps into door A."][j];
         const said = (await liveText(page)).join(" | ");
         if (said !== want) fail(`${name}: lesson 5 move ${j + 1}: the live regions should say "${want}", say "${said}"`);
       }
       // Lesson 5: on move 7 the echo bumps door a and stays on plate B.
+        // The same bump again only is read again if the region's text changes (lab#161).
+        const raw = await page.textContent("#board-news");
+        if (j === 7 && raw === firstBump) fail(`${name}: lesson 5 move 8: the news region's text should change so the echo's second bump is read again`);
+        firstBump = raw;
       if (n === 5 && j === 6) {
         const st = await page.evaluate(() => ({
           bumped: document.querySelector<HTMLElement>(".piece.echo").classList.contains("bump"),
