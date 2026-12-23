@@ -869,4 +869,5 @@ async function boot() {
   }
 }
 board.tabIndex = 0;
+document.documentElement.dataset.started = ""; // index.html says so if this never runs (lab#142)
 boot();
