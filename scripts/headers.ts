@@ -61,7 +61,7 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** What went wrong with a request: fetch says only "fetch failed" and keeps the reason in its cause. */
 function reason(e: unknown): string {
-  const { message, cause } = e as { message?: string; cause?: { message?: string; code?: string } };
+  const { message, cause } = (e ?? {}) as { message?: string; cause?: { message?: string; code?: string } };
   return cause?.message || cause?.code || message || String(e);
 }
 
