@@ -138,8 +138,7 @@
 //
 // Usage: node tests/playtest.ts <baseUrl>
 // Env:   PLAYTEST_ENGINE   chromium (default) or webkit: Playwright's own WebKit, the
-//                          engine Safari uses (install it with `npx playwright install webkit`, or by hand
-//                          as the README says if that hangs)
+//                          engine Safari uses (install it with `npx playwright install webkit`)
 //        PLAYTEST_BROWSER  Chromium-based browser executable (default: Brave)
 //        PLAYTEST_OUT      screenshot folder (default: ./playtest-out)
 //        LAB_ANALYTICS_JS  the hub's built shared analytics script (default: the lab
