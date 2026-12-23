@@ -80,9 +80,9 @@ export async function checkSite(base: string, fetchFn: Fetch = fetch): Promise<s
 
 async function checkPages(base: string, fetchFn: Fetch, problems: string[]): Promise<void> {
   const url = (path: string) => new URL(path, base).href;
-  const get = async (path: string, method = "GET") => {
+  const get = async (path: string, method = "GET", want = 200) => {
     const res = await fetchFn(url(path), { method, redirect: "manual" });
-    if (res.status !== 200) problems.push(`${path}: status ${res.status}, expected 200`);
+    if (res.status !== want) problems.push(`${path}: status ${res.status}, expected ${want}`);
     return { cc: res.headers.get("cache-control"), body: method === "HEAD" ? "" : await res.text() };
   };
   const mustRevalidate = (path: string, cc: string | null) => {
@@ -104,7 +104,7 @@ async function checkPages(base: string, fetchFn: Fetch, problems: string[]): Pro
   }
 
   const missing = "/assets/not-in-this-build-00000000.js";
-  const fallback = await get(missing, "HEAD");
+  const fallback = await get(missing, "HEAD", 404); // the 404 page (wrangler.jsonc)
   if (/immutable/i.test(fallback.cc ?? "")) problems.push(`${missing} (a file that doesn't exist): Cache-Control is ${JSON.stringify(fallback.cc)}, so the page sent in its place would be kept`);
 
   const index = await get("/levels/index.json");

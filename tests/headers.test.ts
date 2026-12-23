@@ -51,14 +51,15 @@ test("revalidates means checked on every visit and never kept", () => {
   for (const cc of [null, "", IMMUTABLE, "public, max-age=3600", "max-age=0, immutable", "max-age=600"]) assert.equal(revalidates(cc), false, String(cc));
 });
 
-/** A fake site: `pages` maps a path to [Cache-Control, body]; anything else is the page itself (SPA fallback). */
-function site(pages: Record<string, [string, string]>, fallback = "public, max-age=0, must-revalidate") {
+/** A fake site: `pages` maps a path to [Cache-Control, body]; anything else is the 404 page. */
+function site(pages: Record<string, [string, string]>, fallback = "public, max-age=0, must-revalidate", missing = 404) {
   const seen: string[] = [];
   const fetchFn = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     seen.push(`${init?.method ?? "GET"} ${url.pathname}`);
     const [cc, body] = pages[url.pathname] ?? [fallback, "<!doctype html>"];
-    return new Response(init?.method === "HEAD" ? null : body, { status: 200, headers: { "cache-control": cc } });
+    const status = url.pathname in pages ? 200 : missing;
+    return new Response(init?.method === "HEAD" ? null : body, { status, headers: { "cache-control": cc } });
   };
   return { fetchFn, seen };
 }
@@ -94,6 +95,14 @@ test("checkSite reports a page or puzzle that would be kept, and a kept fallback
   const problems = await checkSite("https://example.test", site(kept, IMMUTABLE).fetchFn);
   for (const path of ["/", "/levels/daily/2026-11-25.json"]) assert.ok(problems.some((p) => p.startsWith(`${path}: `)), `${path} in ${problems.join("\n")}`);
   assert.ok(problems.some((p) => /doesn't exist/.test(p)), problems.join("\n"));
+});
+
+test("checkSite wants a 404 for a file that isn't in the build, and a 200 for one that is (lab#139)", async () => {
+  const spa = await checkSite("https://example.test", site(fixed, undefined, 200).fetchFn);
+  assert.deepEqual(spa, ["/assets/not-in-this-build-00000000.js: status 200, expected 404"]);
+  const { "/assets/YoungSerif-latin-Ba2nuRz-.woff2": _, ...lost } = fixed;
+  const problems = await checkSite("https://example.test", site(lost).fetchFn);
+  assert.ok(problems.includes("/assets/YoungSerif-latin-Ba2nuRz-.woff2: status 404, expected 200"), problems.join("\n"));
 });
 
 test("checkSite reports a page with no hashed assets or no font", async () => {
