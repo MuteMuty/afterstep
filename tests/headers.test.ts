@@ -4,9 +4,12 @@
 // Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "vite";
 import { IMMUTABLE, isHashed, headersFile, parseHeaders, headersFor, revalidates, checkSite } from "../scripts/headers.ts";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,13 +103,61 @@ test("checkSite reports a page with no hashed assets or no font", async () => {
   assert.ok((await checkSite("https://example.test", site(noFont).fetchFn)).some((p) => /font/.test(p)));
 });
 
-// After `npm run build`: the rules cover exactly what Vite wrote to web/dist/assets.
-const dist = join(repo, "web/dist");
-test("the built _headers covers every file in web/dist/assets", { skip: !existsSync(join(dist, "assets")) && "no build in web/dist" }, () => {
-  const files = readdirSync(join(dist, "assets"));
-  assert.ok(files.some((f) => f.endsWith(".woff2")), "the font should be one of Vite's hashed assets");
-  for (const f of files) assert.ok(isHashed(f), `${f} in web/dist/assets has no content hash`);
-  const rules = parseHeaders(readFileSync(join(dist, "_headers"), "utf8"));
-  for (const f of files) assert.equal(headersFor(rules, `/assets/${f}`)["cache-control"], IMMUTABLE, f);
-  for (const path of ["/", "/levels/index.json", "/assets/not-in-this-build-00000000.js"]) assert.deepEqual(headersFor(rules, path), {}, path);
+test("checkSite names a bad or unreachable address in one line (lab#140)", async () => {
+  const never = async () => { throw new Error("nothing should be fetched"); };
+  for (const bad of ["nonsense", "localhost:4173", "ftp://example.test"]) {
+    const problems = await checkSite(bad, never);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.ok(problems[0].includes(`"${bad}"`) && /web address/.test(problems[0]), problems[0]);
+  }
+  const down = async () => { throw new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND example.test") }); };
+  assert.deepEqual(await checkSite("https://example.test", down), ["https://example.test: could not be checked (getaddrinfo ENOTFOUND example.test)"]);
+});
+
+test("checkSite keeps the problems it found before the site stopped answering", async () => {
+  const { fetchFn } = site({ ...fixed, "/": [IMMUTABLE, page] });
+  const drops = async (input: string, init?: RequestInit) => {
+    if (input.endsWith("/levels/index.json")) throw new TypeError("fetch failed", { cause: Object.assign(new Error(""), { code: "ECONNRESET" }) });
+    return fetchFn(input, init);
+  };
+  const problems = await checkSite("https://example.test", drops);
+  assert.equal(problems.length, 2, problems.join("\n"));
+  assert.match(problems[0], /^\/: Cache-Control/);
+  assert.match(problems[1], /could not be checked \(ECONNRESET\)/);
+});
+
+test("the header check prints one FAIL line and exits 1, with no stack trace, on a bad or unreachable URL", () => {
+  for (const url of ["nonsense", "http://127.0.0.1:1"]) {
+    const run = spawnSync(process.execPath, [join(repo, "scripts/check-headers.ts"), url], { encoding: "utf8" });
+    assert.equal(run.status, 1, url);
+    const lines = run.stderr.trim().split("\n");
+    assert.equal(lines.length, 1, run.stderr);
+    assert.ok(lines[0].startsWith("FAIL ") && lines[0].includes(url), lines[0]);
+  }
+});
+
+// The rules cover exactly what Vite writes to /assets/. It builds the pages with their own configs
+// into a folder of its own, so it runs on a clean checkout too (lab#140). The engine is a stand-in,
+// loaded the way wasm-bindgen's file loads it, so no Rust is needed.
+test("the built _headers covers every file Vite puts in /assets/", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "afterstep-headers-"));
+  try {
+    const dist = join(dir, "dist"), engine = join(dir, "afterstep_engine.js");
+    writeFileSync(engine, `export class WasmGame {}\nexport default () => fetch(new URL("afterstep_engine_bg.wasm", import.meta.url));\n`);
+    writeFileSync(join(dir, "afterstep_engine_bg.wasm"), Buffer.alloc(8192)); // too big for Vite to inline
+    const standIn = { name: "stand-in-engine", enforce: "pre" as const, resolveId: (id: string) => (id.endsWith("/wasm/afterstep_engine.js") ? engine : null) };
+    for (const config of ["vite.config.ts", "vite.404.config.ts"])
+      await build({ root: join(repo, "web"), configFile: join(repo, "web", config), logLevel: "error", plugins: [standIn], build: { outDir: dist } });
+    execFileSync(process.execPath, [join(repo, "scripts/build-headers.ts"), dist]);
+
+    const files = readdirSync(join(dist, "assets"));
+    for (const [what, name] of [["font", /^YoungSerif-latin-.*\.woff2$/], ["engine", /\.wasm$/], ["script", /^index-.*\.js$/], ["stylesheet", /^index-.*\.css$/], ["404 page's script", /^404-.*\.js$/]] as const)
+      assert.ok(files.some((f) => name.test(f)), `the ${what} should be one of Vite's hashed assets (${files.join(", ")})`);
+    for (const f of files) assert.ok(isHashed(f), `${f} in /assets/ has no content hash`);
+    const rules = parseHeaders(readFileSync(join(dist, "_headers"), "utf8"));
+    for (const f of files) assert.equal(headersFor(rules, `/assets/${f}`)["cache-control"], IMMUTABLE, f);
+    for (const path of ["/", "/levels/index.json", "/assets/not-in-this-build-00000000.js"]) assert.deepEqual(headersFor(rules, path), {}, path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
