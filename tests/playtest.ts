@@ -322,8 +322,16 @@ async function session(browser, name, viewport, colorScheme) {
 
   // Winning and navigating away immediately must not leave a stale dialog.
   await page.click('[data-nav="learn"]');
-  await play(page, "RRRRR");
-  await page.click('[data-nav="today"]');
+  await play(page, "RRRR");
+  // The dialog opens 160 ms after the winning move, so both happen in one go inside the
+  // page, however slow the machine.
+  const wonAt = await page.evaluate(() => {
+    document.querySelector("#board").dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true, cancelable: true }));
+    const moves = document.querySelector<HTMLElement>("#moves").textContent;
+    document.querySelector<HTMLElement>('[data-nav="today"]').click();
+    return moves;
+  });
+  if (!/Moves\s*5\b/.test(wonAt)) fail(`${name}: lesson 1's winning move should count before navigating away (says "${wonAt}")`);
   await page.waitForTimeout(500);
   if (await page.isVisible("dialog[open]")) fail(`${name}: stale win dialog after navigating`);
 
@@ -1271,6 +1279,17 @@ async function lessons(browser, name, viewport, colorScheme, touch) {
       await expectSaid("Start over", "");
     }
     let firstBump = "";
+    // Where Right is in lesson 2, read before lesson 1 is played, for the double tap after it.
+    let right = null;
+    if (touch && n === 1) {
+      const lesson = async (k) => {
+        await page.evaluate((k) => { location.hash = `#/learn/${k}`; }, k);
+        await page.waitForFunction((k) => document.querySelector<HTMLElement>("#level-sub").textContent === `Lesson ${k} of 5`, k);
+      };
+      await lesson(2);
+      right = await page.locator('.dpad [data-move="3"]').boundingBox();
+      await lesson(1);
+    }
     for (const [j, m] of [...sol].entries()) {
       await move(m);
       if (j === sol.length - 2) await fits(`lesson ${n}, before its last move`);
@@ -1321,17 +1340,22 @@ async function lessons(browser, name, viewport, colorScheme, touch) {
         const x = b.x + b.width / 2, y = b.y + b.height / 2;
         // Worst case: the second tap of the double-tap lands on a d-pad button
         // wherever the d-pad reappears (Right would make lesson 2's first move).
+        // Both taps' places are known by now, so nothing slows the second one down.
+        await page.evaluate(() => { window.__taps = []; addEventListener("click", (e) => window.__taps.push({ at: performance.now(), on: (e.target as Element).closest("#solved-next") ? "next" : (e.target as Element).closest('[data-move="3"]') ? "right" : "other" }), true); });
         await page.touchscreen.tap(x, y);
-        const r = await page.locator('.dpad [data-move="3"]').boundingBox();
-        await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+        await page.touchscreen.tap(right.x + right.width / 2, right.y + right.height / 2);
         await page.waitForTimeout(100);
+        const taps = await page.evaluate(() => window.__taps);
+        const gap = taps.length === 2 ? taps[1].at - taps[0].at : 0;
         const after = await page.evaluate(() => ({
           sub: document.querySelector<HTMLElement>("#level-sub").textContent,
           moves: Number(document.querySelector<HTMLElement>("#moves").textContent.match(/Moves\s*(\d+)/)?.[1]),
           bumped: document.querySelector<HTMLElement>(".piece.player").classList.contains("bump"),
         }));
         if (after.sub !== "Lesson 2 of 5") fail(`${name}: double-tapping Next should open lesson 2, got "${after.sub}"`);
-        if (after.moves !== 0 || after.bumped) fail(`${name}: a d-pad tap right after Next made a stray move in lesson 2 (moves ${after.moves}, bumped ${after.bumped})`);
+        if (taps.map((t) => t.on).join() !== "next,right") fail(`${name}: the double tap should land on Next, then Right (landed on ${JSON.stringify(taps)})`);
+        else if (gap >= 350) skip(name, "a fast double tap on Next", `the machine was too busy to tap twice quickly (${Math.round(gap)} ms apart)`);
+        else if (after.moves !== 0 || after.bumped) fail(`${name}: a d-pad tap right after Next made a stray move in lesson 2 (moves ${after.moves}, bumped ${after.bumped})`);
         else console.log(`${name}: a d-pad tap right after tapping Next: no move`);
         await page.waitForTimeout(500); // the d-pad listens again after a moment
       }
@@ -2736,12 +2760,14 @@ async function levelLoad(browser, name, viewport) {
   const delay = (date, ms) => page.route(`**/levels/daily/${date}.json`, (r) => setTimeout(() => r.continue().catch(() => {}), ms));
   await delay(solvedDate, 300);
   await page.evaluate(() => { window.__loadSeen = false; });
+  const asked = Date.now();
   await page.evaluate((d) => { location.hash = `#/puzzle/${d}`; }, solvedDate);
   if (!(await settle(`Puzzle ${solvedPast.id}`))) fail(`${name}: a quick load should open puzzle ${solvedPast.id}`);
-  if (await page.evaluate(() => window.__loadSeen)) fail(`${name}: a load of 300 ms should show no message`);
+  if (Date.now() - asked >= 550) skip(name, "no message during a quick load", "the machine was too busy to load it quickly");
+  else if (await page.evaluate(() => window.__loadSeen)) fail(`${name}: a load of 300 ms should show no message`);
   await page.unroute(`**/levels/daily/${solvedDate}.json`);
 
-  // Keys during a slow load (1.5 s): first from a solved board (nothing nudges),
+  // Keys during a slow load (held until the checks are done): first from a solved board (nothing nudges),
   // then from one in play (nothing moves); the slow load says so after a moment.
   const solvedLine = (await state()).solved;
   if (!solvedLine.startsWith("Solved in")) fail(`${name}: puzzle ${solvedPast.id} should open solved from the save, says "${solvedLine}"`);
@@ -2756,7 +2782,9 @@ async function levelLoad(browser, name, viewport) {
     // Any nudge from here on is new.
     await page.evaluate(() => document.querySelectorAll<HTMLElement>(".bump").forEach((e) => e.classList.remove("bump")));
     const was = await state();
-    await delay(to, 1500);
+    let release;
+    const gate = new Promise((r) => (release = r));
+    await page.route(`**/levels/daily/${to}.json`, (r) => gate.then(() => r.continue()).catch(() => {}));
     const t0 = Date.now();
     await page.evaluate((d) => { location.hash = d === "" ? "#/" : `#/puzzle/${d}`; }, to === today ? "" : to);
     for (const k of ["ArrowRight", "ArrowDown", "Space", "KeyH", "KeyZ", "KeyR", "KeyU", "KeyH"]) await page.keyboard.press(k);
@@ -2767,9 +2795,10 @@ async function levelLoad(browser, name, viewport) {
     if (during.screen !== was.screen || during.moves !== was.moves || during.hint || during.bumped.length || during.solved !== was.solved)
       fail(`${name}: ${label}: the old board should be left alone, was ${JSON.stringify(was)}, is ${JSON.stringify(during)}`);
     if (quick && during.text !== null) fail(`${name}: ${label}: no message in the first moment, got "${during.text}"`);
-    if (!(await page.waitForFunction(() => document.querySelector<HTMLElement>("#load-text")?.textContent === "Loading the puzzle…" && !document.querySelector<HTMLElement>("#load").hidden, null, { timeout: 1300 }).catch(() => null)))
+    if (!(await page.waitForFunction(() => document.querySelector<HTMLElement>("#load-text")?.textContent === "Loading the puzzle…" && !document.querySelector<HTMLElement>("#load").hidden, null, { timeout: 5000 }).catch(() => null)))
       fail(`${name}: ${label}: a slow load should say so after a moment, got ${JSON.stringify(await state())}`);
     else if (from === past) await page.screenshot({ path: join(out, `${name}-loading.png`) });
+    release();
     if (!(await settle(toTitle))) fail(`${name}: ${label}: ${toTitle} should open once it loads`);
     const after = await state();
     if (after.moves !== 0 || after.hint || after.focus !== "board") fail(`${name}: ${label}: the new puzzle should start at move 0, no hint, board focused, got ${JSON.stringify(after)}`);
