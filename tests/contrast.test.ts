@@ -1,5 +1,7 @@
 // Plate and door letters reach WCAG AA (4.5:1) against what's behind them, in
-// both themes, read from the real stylesheet (web/src/style.css). No DOM.
+// both themes, read from the real stylesheets: web/src/style.css draws them, and
+// the colours come from Afterstep's theme (web/src/_bl/theme.css, the --c-x-*
+// extras, light in :root and dark in its prefers-color-scheme: dark block). No DOM.
 // Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,8 +22,13 @@ function rule(source: string, selector: string): Record<string, string> {
   );
 }
 
-const light = css.match(/@media \(prefers-color-scheme: light\)\s*\{([\s\S]*?\}\s*)\}/)![1]!;
-const themes = { dark: rule(css, ":root"), light: { ...rule(css, ":root"), ...rule(light, ":root") } };
+const themeCss = readFileSync(new URL("../web/src/_bl/theme.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const darkBlock = themeCss.match(/@media \(prefers-color-scheme: dark\)\s*\{([\s\S]*?\}\s*)\}/)![1]!;
+const page = rule(css, ":root");
+const themes = {
+  dark: { ...rule(themeCss, ":root"), ...rule(darkBlock, ':root:not([data-mode="light"])'), ...page },
+  light: { ...rule(themeCss, ":root"), ...page },
+};
 
 function lum(hex: string): number {
   assert.match(hex, /^#[0-9a-f]{6}$/i, `expected a #rrggbb colour, got ${hex}`);
@@ -54,15 +61,15 @@ const draws = {
   "door letter": { color: rule(css, ".door-l").color, background: rule(css, ".door-l").background },
 };
 
-test("the stylesheet defines four letter colours in each theme", () => {
-  for (const [name, t] of Object.entries(themes)) for (let i = 0; i < 4; i++) assert.ok(t[`--l${i}`], `${name} --l${i}`);
-  assert.ok(rule(light, ":root")["--l0"], "the light theme sets its own letter colours");
+test("the theme gives four letter colours in each mode, and the page uses them", () => {
+  for (const [name, t] of Object.entries(themes)) for (let i = 0; i < 4; i++) assert.match(resolve(t[`--l${i}`], t, ""), /^#[0-9a-f]{6}$/i, `${name} --l${i}`);
+  assert.notEqual(resolve(themes.light["--l0"], themes.light, ""), resolve(themes.dark["--l0"], themes.dark, ""), "the light theme has its own letter colours");
 });
 
 for (const [name, t] of Object.entries(themes)) {
   for (let i = 0; i < 4; i++) {
     const letter = "ABCD"[i];
-    const c = t[`--l${i}`];
+    const c = resolve(t[`--l${i}`], t, "");
     for (const [what, d] of Object.entries(draws)) {
       test(`${name}: ${what} ${letter} (${c}) is at least 4.5:1`, () => {
         const fg = resolve(d.color, t, c), bg = resolve(d.background, t, c);
