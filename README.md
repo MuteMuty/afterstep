@@ -35,6 +35,15 @@ cargo run --release --manifest-path engine/Cargo.toml --features gen -- check le
 npm run deploy                      # build and deploy to Cloudflare
 ```
 
+### Install scripts
+
+npm runs no dependency's install script unless `allowScripts` in `package.json` allows it. The three packages here that have one are turned off there, because nothing needs them:
+
+- **`esbuild`** (used by Vite and Wrangler) and **`workerd`** (used by Wrangler) get their program from an optional package for your system, such as `@esbuild/darwin-arm64`. Their scripts only make starting it a little faster, or download it if that package is missing, so don't install with `--omit=optional`.
+- **`fsevents`** (file watching on a Mac, used by Vite and Playwright) comes already built.
+
+If a new dependency brings an install script, `npm ci` warns about it. Read the script, then use `npm install-scripts approve <package>` or `deny <package>`.
+
 ### Playtest
 
 `tests/playtest.ts` plays the game in a real browser against a running build and saves screenshots to `playtest-out/`. It uses Brave by default; set `PLAYTEST_BROWSER` to another Chromium-based browser's executable.
