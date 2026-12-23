@@ -384,10 +384,12 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
 }
 /* Laptops: cells stay at 40px or more. The floor is where an 8x8 board's
    cells reach 40px, 80px higher with the d-pad, which is that much taller
-   than the keys hint. */
+   than the keys hint. Without touch, windows too short for it get the compact
+   header and title of short phones (see "short windows", lab#93), so there the
+   floor is lower too. */
 @media (width > 600px) and (500px < height <= 860px) {
   .board-wrap { --fit: min(calc((100vw - 2rem) / var(--cols)), max(40px, 52dvh / var(--rows)), 64px); }
-  .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 650px); }
+  .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 560px); }
   .touch .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 730px); }
   @media (pointer: coarse), (hover: none) {
     .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 730px); }
@@ -414,8 +416,10 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
   .top .views button { padding-inline: 0.5rem; }
   .controls button { padding-inline: 0.55rem; white-space: nowrap; }
 }
-/* Short phones: a compact header, title and tip leave the board more room. */
-@media (max-width: 600px) and (max-height: 760px) {
+/* ---------- short windows ---------- */
+/* Short phones, and laptop windows under 650px (lab#93): a compact header, title
+   and tip leave the board more room. */
+@media ((max-width: 600px) and (max-height: 760px)), ((width > 600px) and (500px < height < 650px)) {
   .top { padding-block: 0.375rem 0.25rem; row-gap: 0; }
   .brand { font-size: 1.4rem; }
   .level-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.6rem; margin: 0.25rem 0 0.4rem; }
@@ -433,6 +437,10 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
     .top { row-gap: calc(22px - 1.05rem); }
   }
   .touch .top { row-gap: calc(22px - 1.05rem); }
+}
+/* Below the compact controls the solved buttons are taller than the keys hint: room for their focus rings. */
+@media (width > 600px) and (500px < height < 650px) {
+  main:has(> .play:not([hidden])) { padding-bottom: 0.9rem; }
 }
 /* Landscape phones: the board on the left, everything else beside it. */
 @media (orientation: landscape) and (max-height: 500px) {

@@ -46,7 +46,8 @@
 // line, controls and keys hint are on screen in every lesson, today's puzzle
 // and the largest past puzzle, light and dark, with cells of 40px or more; at
 // 1280x520 cells stay at 40px or more and the page scrolls instead; at 1280x900
-// the board keeps its usual size.
+// the board keeps its usual size. So too at 1280x600 and 1280x560 (lab#93),
+// where the header and title are compact.
 // Past puzzles (lab#64): at 320x568, 360x640, 390x844 and 480x844, light and
 // dark, with solved and hinted rows, no row's puzzle number or date breaks, no
 // words in a row touch, rows are 44px or taller and nothing scrolls sideways;
@@ -2766,7 +2767,7 @@ try {
   await lessons(await fresh(), "laptop-700-lessons-dark", { width: 1280, height: 700 }, "dark", false);
   for (const [w, h] of [[360, 640], [390, 700], [390, 844], [320, 568], [844, 390], [667, 375]])
     await fitScreens(await fresh(), `fit-${w}x${h}`, { width: w, height: h }, w > h ? "dark" : "light");
-  for (const [w, h] of [[1280, 700], [1366, 650]])
+  for (const [w, h] of [[1280, 700], [1366, 650], [1280, 600], [1280, 560]])
     for (const scheme of ["light", "dark"]) await fitScreens(await fresh(), `laptop-fit-${w}x${h}-${scheme}`, { width: w, height: h }, scheme, false);
   await laptopEdges(await fresh());
   await archiveRows(await fresh());
