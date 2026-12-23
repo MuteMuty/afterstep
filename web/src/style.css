@@ -94,6 +94,7 @@ button.primary { background: var(--ink); color: var(--paper); border-color: var(
 .top .views { display: flex; gap: 0.25rem; flex-wrap: wrap; }
 /* Where the nav's Lab links show (bl-nav__links, from 761px), the screens sit just before them. */
 @media (min-width: 761px) { .top .views { margin-left: auto; } }
+.top .views[hidden] { display: none; }
 .top .views button { border-color: transparent; padding: 0.35rem 0.8rem; color: var(--ink-dim); }
 .top .views button[aria-current="page"] { color: var(--ink); border-color: var(--line); }
 

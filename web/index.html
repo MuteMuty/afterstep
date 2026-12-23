@@ -20,6 +20,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#e6edf4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#123566" media="(prefers-color-scheme: dark)" />
+    <noscript><style>.screen .play, .screen .top .views { display: none; }</style></noscript>
   </head>
   <body>
     <div class="screen">
@@ -111,6 +112,20 @@
           <button id="retry" class="primary" hidden>Retry</button>
         </div>
         <p id="load-live" class="sr-only" role="status"></p>
+        <noscript><p class="load load-text">Afterstep is a game that needs JavaScript. Turn it on in your browser, then reload this page.</p></noscript>
+        <script>
+          // The game's script didn't run (blocked, offline, a browser too old for it): say so as a
+          // failed load does, with Retry (lab#142). main.ts marks the page "started" before "load".
+          addEventListener("load", () => {
+            if ("started" in document.documentElement.dataset) return;
+            const $ = (id) => document.getElementById(id);
+            document.querySelector(".play").hidden = document.querySelector(".views").hidden = true;
+            $("load").hidden = $("retry").hidden = false;
+            $("load-text").textContent = $("load-live").textContent = "Afterstep didn't load. Check your connection and try again.";
+            $("retry").onclick = () => location.reload();
+            $("retry").focus({ preventScroll: true });
+          });
+        </script>
       </main>
     </div>
 

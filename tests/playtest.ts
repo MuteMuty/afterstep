@@ -111,6 +111,10 @@
 // for each blocked request; Retry loads it once the network is back. Keys, the
 // d-pad and Hint during a slow load leave the old board alone (solved or not)
 // and nudge nothing; a slow load says so, a quick one shows no message.
+// No script (lab#142): with JavaScript off a plain sentence says the game needs
+// it; with the game's script blocked or refused (404) a message says it didn't
+// load, with Retry (focused), which loads the game once the script is back. In
+// each the board, "Loading" and the nav's dead buttons are gone.
 // Footer: a "Privacy" link to the lab's privacy note after Source, styled like
 // it, on screen and clickable in light and dark at phone and desktop widths;
 // the footer line stays one line at 1280px.
@@ -2662,6 +2666,44 @@ async function levelLoad(browser, name, viewport) {
   await phone.close();
 }
 
+// ── No script (lab#142) ─────────────────────────────────────────────────────
+async function noScript(browser) {
+  const gone = async (page, label) => {
+    for (const sel of [".play", ".views"]) if (await page.locator(sel).isVisible()) fail(`no-script: ${label}: ${sel} should be hidden`);
+  };
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    const page = await newPage(browser, { viewport, javaScriptEnabled: false });
+    await page.goto(base);
+    const text = page.locator("noscript p", { hasText: "Afterstep is a game that needs JavaScript." });
+    if (!(await text.isVisible())) fail(`no-script: JavaScript off at ${viewport.width}px: the page should say the game needs JavaScript`);
+    await gone(page, `JavaScript off at ${viewport.width}px`);
+    await page.screenshot({ path: join(out, `no-script-off-${viewport.width}.png`) });
+    await page.close();
+  }
+  for (const [label, stop] of [["blocked", (r) => r.abort("internetdisconnected")], ["refused", (r) => r.fulfill({ status: 404, body: "" })]] as const) {
+    const page = await newPage(browser, { viewport: { width: 390, height: 844 } });
+    page.on("pageerror", (e) => fail(`no-script: ${label}: page error: ${e.message}`));
+    await page.route("**/assets/*.js", stop);
+    await page.goto(base);
+    if (!(await page.waitForSelector("#load:not([hidden])", { timeout: 4000 }).catch(() => null))) {
+      fail(`no-script: ${label}: a script that doesn't load should show a message`);
+      await page.close();
+      continue;
+    }
+    const got = await page.evaluate(() => ({ text: document.querySelector("#load-text").textContent, live: document.querySelector("#load-live").textContent, focus: document.activeElement.id }));
+    const want = "Afterstep didn't load. Check your connection and try again.";
+    if (got.text !== want || got.live !== want || got.focus !== "retry" || !(await page.isVisible("#retry"))) fail(`no-script: ${label}: should say and announce "${want}" with Retry focused, got ${JSON.stringify(got)}`);
+    await gone(page, label);
+    await page.screenshot({ path: join(out, `no-script-${label}.png`) });
+    await page.unroute("**/assets/*.js");
+    await page.click("#retry");
+    if (!(await page.waitForSelector(".cell", { timeout: 8000 }).catch(() => null))) fail(`no-script: ${label}: Retry should load the game once its script is back`);
+    else if (await page.isVisible("#load")) fail(`no-script: ${label}: the message should go once the game loads`);
+    await page.close();
+  }
+  console.log("no-script: JavaScript off and a script that doesn't load each say so; Retry loads the game");
+}
+
 // ── Footer: the privacy note (lab#71) ───────────────────────────────────────
 const PRIVACY = `${LAB}/privacy`;
 async function footerPrivacy(browser) {
@@ -2897,6 +2939,7 @@ try {
   await pastLinks(await fresh(), "past-links", { width: 1280, height: 900 });
   await brandLink(await fresh(), "brand-link", { width: 1280, height: 900 });
   await levelLoad(await fresh(), "level-load", { width: 1280, height: 900 });
+  await noScript(await fresh());
   await likesFlow(await fresh());
   await likeTabs(await fresh());
   await footerPrivacy(await fresh());
