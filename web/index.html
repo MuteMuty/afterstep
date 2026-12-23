@@ -29,10 +29,20 @@
           Afterstep
         </a>
         <nav class="views" aria-label="Main">
-          <button data-nav="today" aria-current="page">Today</button>
+          <button data-nav="today">Today</button>
           <button data-nav="learn">How to play</button>
           <button data-nav="archive">Past puzzles</button>
         </nav>
+        <script>
+          // The bare URL opens lesson 1 for a newcomer and today's puzzle after that (main.ts,
+          // fromLocation): the nav says which from the first frame (lab#141). Other addresses
+          // highlight nothing until their screen opens.
+          if (["", "#/", "#/today"].includes(location.hash)) {
+            let learned = false;
+            try { learned = JSON.parse(localStorage.getItem("afterstep:v1")).learned; } catch {}
+            document.querySelector(`[data-nav="${learned ? "today" : "learn"}"]`).setAttribute("aria-current", "page");
+          }
+        </script>
         <nav class="bl-nav__links" aria-label="BrightLoop Lab">
           <ul>
             <li><a href="https://lab.brightloopapps.com/">BrightLoop Lab</a></li>

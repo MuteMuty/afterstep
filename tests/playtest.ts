@@ -62,6 +62,9 @@
 // 390x844 (with and without touch) and 1280x900 has a cumulative layout shift
 // of 0.05 or less, measured by a buffered layout-shift PerformanceObserver
 // (Chromium only).
+// First frame (lab#141): with the puzzle files held back, the nav highlights
+// How to play for a newcomer and Today for a returning player from the first
+// frame, and never another item first, also at #/past.
 // Nudges (lab#29): at each of those sizes today's nudge, shown by tapping Hint,
 // and every lesson's and daily's nudge (from the engine build the page uses)
 // fit the status line on one line with room to spare.
@@ -1638,6 +1641,36 @@ async function coldLoadShift(browser) {
   }
 }
 
+// The nav's highlight on a cold load (lab#141), watched on every frame while the
+// puzzle files arrive late: right from the first frame at the bare URL, and at
+// any address it only ever shows the screen that opens.
+async function firstFrameNav(browser) {
+  for (const [who, learned, hash, want] of [["a newcomer", false, "", "learn"], ["a returning player", true, "", "today"], ["a newcomer at #/past", false, "#/past", "archive"]] as const) {
+    const name = `first-frame: ${who}`;
+    const page = await newPage(browser, { viewport: { width: 1280, height: 900 } });
+    page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
+    await page.addInitScript((learned) => {
+      if (learned) localStorage.setItem("afterstep:v1", JSON.stringify({ learned: true, results: {} }));
+      window.__navs = [];
+      const look = () => {
+        if (document.querySelector("main")) window.__navs.push(document.querySelector<HTMLElement>("[data-nav][aria-current]")?.dataset.nav ?? "none");
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, learned);
+    await page.route("**/levels/**", (r) => setTimeout(() => r.continue().catch(() => {}), COLD_LEVEL_MS));
+    await page.goto(`${base}/${hash}`);
+    await page.waitForSelector(hash ? "#archive-list a" : ".cell", { timeout: 8000 });
+    await page.waitForTimeout(100);
+    const navs = await page.evaluate(() => window.__navs);
+    const seen = [...new Set(navs)];
+    const ok = hash ? seen.every((n) => n === want || n === "none") && seen.includes(want) : seen.length === 1 && seen[0] === want;
+    if (!ok) fail(`${name} should see "${want}" highlighted${hash ? " and nothing else" : " from the first frame"}, saw ${JSON.stringify(seen)}`);
+    else console.log(`${name}: ${navs.length} frames, highlighted ${JSON.stringify(seen)}`);
+    await page.close();
+  }
+}
+
 // ── Likes (lab#17) ──────────────────────────────────────────────────────────
 // Every page talks to a mocked lab like API (never the live one), and may only
 // ask Afterstep's own origin and lab.brightloopapps.com/api/likes. Afterstep
@@ -2892,6 +2925,7 @@ try {
   await laptopEdges(await fresh());
   await archiveRows(await fresh());
   await coldLoadShift(await fresh());
+  await firstFrameNav(await fresh());
 } finally {
   await browser.close();
 }
