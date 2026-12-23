@@ -85,8 +85,8 @@ export function refusedMove(tiles: string[], width: number, from: number, move: 
 
 /** The text to put in a live region that shows `shown` so that `news` is read.
  *  The same news again would be no change, and so not read: it gains or loses
- *  a trailing no-break space instead, which nobody hears. */
+ *  a trailing no-break space instead, which nobody hears. No news stays "". */
 export function sayAgain(shown: string, news: string): string {
-  if (shown === news) return news + "\u00a0";
+  if (news && shown === news) return news + "\u00a0";
   return news;
 }

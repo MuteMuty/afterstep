@@ -136,3 +136,8 @@ test("news the region already shows changes slightly, so it is read again", () =
   assert.equal(sayAgain("Wall. ", "Wall."), "Wall.");
   assert.equal(sayAgain("Wall. ", "Door A is closed."), "Door A is closed.");
 });
+
+test("no news clears the region, also when it was already clear", () => {
+  assert.equal(sayAgain("Wall.", ""), "");
+  assert.equal(sayAgain("", ""), "");
+});

@@ -190,9 +190,10 @@ function render(echoNews = "") {
   const echo = g.echo();
   // Plates pressed, doors opening or closing, the echo appearing and its bumps
   // are read out through the news live region (lab#9, lab#42). Plain steps clear
-  // it, so the same news later is read again.
+  // it, so the same news later is read again; on two steps in a row, like the echo
+  // bumping the same door twice, sayAgain sees to that (lab#161).
   const now = boardState(tiles, player, echo, open);
-  boardNewsEl.textContent = boardNews(lastBoard, now, echoNews);
+  boardNewsEl.textContent = sayAgain(boardNewsEl.textContent ?? "", boardNews(lastBoard, now, echoNews));
   lastBoard = now;
   tiles.forEach((c, i) => {
     if (c >= "a" && c <= "h") els.cells[i].classList.toggle("open", (open & (1 << letterOf(c))) !== 0 || i === player || i === echo);
