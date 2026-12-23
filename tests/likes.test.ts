@@ -114,7 +114,7 @@ test("a like survives a reload, and unliking sends the stored receipt, even on a
   assert.equal(del.url, `${API}/api/likes/afterstep`);
   assert.equal((del.init.headers as Record<string, string>)["content-type"], "application/json");
   assert.deepEqual(JSON.parse(String(del.body)), { receipt: RECEIPT });
-  assert.equal(storage.getItem(LIKE_KEY), null);
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: false, total: 12 }, "the receipt is gone; the count stays for the other tabs");
   assert.deepEqual(again.likes.state, { ready: true, liked: false, count: 12, busy: false, note: "" });
 });
 
@@ -124,7 +124,7 @@ test("unliking a like the server no longer has (404) still unlikes here", async 
   await likes.load();
   await likes.toggle();
   assert.deepEqual({ liked: likes.state.liked, count: likes.state.count, note: likes.state.note }, { liked: false, count: 4, note: "" });
-  assert.equal(storage.getItem(LIKE_KEY), null);
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: false, total: 4 });
 });
 
 test("409 (this network already liked it today) rolls back and says so politely", async () => {
@@ -405,7 +405,7 @@ test("if taking the extra like back fails, both receipts are kept and one unlike
   await again.likes.toggle();
   assert.deepEqual(again.fetch.calls.slice(1).map((c) => JSON.parse(String(c.body)).receipt), [RECEIPT_B, RECEIPT]);
   assert.deepEqual(again.likes.state, { ready: true, liked: false, count: 12, busy: false, note: "" });
-  assert.equal(storage.getItem(LIKE_KEY), null);
+  assert.deepEqual(JSON.parse(storage.getItem(LIKE_KEY)!), { liked: false, total: 12 });
   assert.equal(fetch.calls.length, 3);
 });
 
@@ -449,4 +449,156 @@ test("stored extra receipts that aren't receipts are ignored", async () => {
   await likes.toggle();
   assert.equal(fetch.calls.length, 2, "one DELETE, for the one real receipt");
   assert.equal(likes.state.count, 4);
+});
+
+// ── Unlikes and three-way races (lab#151) ───────────────────────────────────
+// `server` answers like the live API and gives each request's answer when the test calls
+// its `answer()`, so the races below run in a fixed order. Each tab hears of every other
+// tab's writes to the shared storage, as with the browser's `storage` event.
+const RECEIPTS = ["a", "b", "c", "d"].map((c) => c.repeat(32));
+
+function openTabs(total: number, held: string[] = []) {
+  const server = { total, receipts: [...held], made: 0, waiting: [] as { what: string; answer: () => void }[] };
+  const tabs: ReturnType<typeof createLikes>[] = [];
+  const m = new Map<string, string>();
+  if (held.length) m.set(LIKE_KEY, JSON.stringify({ liked: true, receipt: held[0], extra: held.slice(1), total }));
+  const open = async () => {
+    const changed = (k: string, before: string | undefined) => {
+      if (m.get(k) !== before) for (const t of tabs) if (t !== likes) t.sync();
+    };
+    const storage = {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => { const was = m.get(k); m.set(k, v); changed(k, was); },
+      removeItem: (k: string) => { const was = m.get(k); m.delete(k); changed(k, was); },
+    };
+    const fetch = async (_url: string | URL | Request, init: RequestInit = {}) => {
+      if (!init.method) return json(200, { afterstep: { total: server.total } });
+      // The server acts at once; the answer waits for the test.
+      let res: Response;
+      if (init.method === "POST") {
+        const receipt = RECEIPTS[server.made++];
+        server.receipts.push(receipt);
+        res = json(200, { receipt, total: ++server.total });
+      } else {
+        const { receipt } = JSON.parse(String(init.body));
+        const had = server.receipts.includes(receipt);
+        server.receipts = server.receipts.filter((r) => r !== receipt);
+        if (had) server.total--;
+        res = json(had ? 200 : 404, { total: server.total });
+      }
+      return new Promise<Response>((r) => server.waiting.push({ what: init.method!, answer: () => r(res) }));
+    };
+    const likes = createLikes({ fetch: fetch as typeof globalThis.fetch, storage, api: API, project: "afterstep", onChange: () => {} });
+    await likes.load();
+    tabs.push(likes);
+    return likes;
+  };
+  /** Answer the oldest waiting request (it must be a `what`), and let the tab act on it. */
+  const answer = async (what: string) => {
+    const next = server.waiting.shift();
+    assert.equal(next?.what, what);
+    next!.answer();
+    await new Promise((r) => setTimeout(r));
+  };
+  const show = () => tabs.map((t) => `${t.state.liked ? "liked" : "not"} ${t.state.count}${t.state.busy ? " busy" : ""}${t.state.note && " " + t.state.note}`);
+  return { server, open, answer, show, stored: () => JSON.parse(m.get(LIKE_KEY) ?? "null") };
+}
+
+test("unliking two receipts in one tab leaves every tab on the server's count", async () => {
+  const { server, open, answer, show, stored } = openTabs(14, [RECEIPTS[0], RECEIPTS[1]]);
+  const a = await open();
+  await open();
+  assert.deepEqual(show(), ["liked 14", "liked 14"]);
+  const done = a.toggle();
+  await answer("DELETE");
+  await answer("DELETE");
+  await done;
+  assert.equal(server.total, 12);
+  assert.deepEqual(show(), ["not 12", "not 12"]);
+  assert.deepEqual(stored(), { liked: false, total: 12 });
+});
+
+test("a tab that loads during another tab's unlike doesn't count that unlike twice", async () => {
+  const { open, answer, show } = openTabs(13, [RECEIPTS[0]]);
+  const b = await open();
+  const done = b.toggle(); // the server has acted, its answer is still on its way
+  await open();
+  assert.deepEqual(show(), ["not 12 busy", "liked 12"]);
+  await answer("DELETE");
+  await done;
+  assert.deepEqual(show(), ["not 12", "not 12"]);
+});
+
+test("three tabs liking at once: the server and every tab end one higher", async () => {
+  const { server, open, answer, show, stored } = openTabs(12);
+  const tabs = [await open(), await open(), await open()];
+  const done = tabs.map((t) => t.toggle());
+  for (const what of ["POST", "POST", "POST", "DELETE", "DELETE"]) await answer(what);
+  await Promise.all(done);
+  assert.equal(server.total, 13);
+  assert.deepEqual(show(), ["liked 13", "liked 13", "liked 13"]);
+  assert.deepEqual(stored(), { liked: true, receipt: server.receipts[0], total: 13 });
+  // And the one like left can be taken back.
+  const undo = tabs[2].toggle();
+  await answer("DELETE");
+  await undo;
+  assert.deepEqual([server.total, server.receipts], [12, []]);
+  assert.deepEqual(show(), ["not 12", "not 12", "not 12"]);
+});
+
+test("a take-back stores both receipts before its DELETE is sent, so closing the tab then leaves no like behind", async () => {
+  const { server, open, answer, stored, show } = openTabs(12);
+  const a = await open(), b = await open();
+  void b.toggle();
+  void a.toggle();
+  await answer("POST");
+  await answer("POST");
+  assert.equal(server.waiting[0].what, "DELETE");
+  const { receipt, extra } = stored();
+  assert.deepEqual([receipt, ...extra], [RECEIPTS[0], RECEIPTS[1]]);
+  assert.equal(show()[1], "liked 13", "the other tab doesn't jump to 14 and back");
+  // Tab A closes here, before the server saw its DELETE: another tab takes back both.
+  server.receipts = [RECEIPTS[0], RECEIPTS[1]];
+  server.total = 14;
+  server.waiting = [];
+  const done = b.toggle();
+  await answer("DELETE");
+  await answer("DELETE");
+  await done;
+  assert.deepEqual([server.total, server.receipts], [12, []]);
+  assert.equal(show()[1], "not 12");
+});
+
+test("an unlike while another tab's take-back is in flight ends every tab unliked, on the server's count", async () => {
+  const { server, open, answer, show, stored } = openTabs(12);
+  const a = await open(), b = await open();
+  const liking = [b.toggle(), a.toggle()];
+  await answer("POST");
+  await answer("POST"); // A's like met B's: A's take-back is on its way
+  const unliking = b.toggle();
+  await answer("DELETE"); // A's take-back
+  await answer("DELETE"); // B's own like
+  if (server.waiting.length) await answer("DELETE"); // A's like again, if B still held it: a 404
+  await Promise.all([...liking, unliking]);
+  assert.deepEqual([server.total, server.receipts, server.waiting.length], [12, [], 0]);
+  assert.deepEqual(show(), ["not 12", "not 12"]);
+  assert.deepEqual(stored(), { liked: false, total: 12 });
+});
+
+test("a like that lands during another tab's unlike isn't lost from storage", async () => {
+  const { server, open, answer, show, stored } = openTabs(13, [RECEIPTS[3]]);
+  const b = await open();
+  const unliking = b.toggle();
+  // A tab that thinks it isn't liked (it can't have heard yet) likes meanwhile.
+  const a = await open();
+  a.state.liked = false;
+  const liking = a.toggle();
+  server.waiting.reverse(); // A's answer comes first
+  await answer("POST");
+  await answer("DELETE");
+  while (server.waiting.length) await answer("DELETE");
+  await Promise.all([unliking, liking]);
+  const s = stored();
+  assert.deepEqual(s.liked ? [s.receipt, ...(s.extra ?? [])] : [], server.receipts, "storage holds exactly the likes the server has");
+  assert.deepEqual(show(), Array(2).fill(`${server.receipts.length ? "liked" : "not"} ${server.total}`));
 });
