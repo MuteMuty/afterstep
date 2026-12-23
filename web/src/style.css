@@ -393,9 +393,9 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
 @media (width > 600px) and (500px < height <= 860px) {
   .board-wrap { --fit: min(calc((100vw - 2rem) / var(--cols)), max(40px, 52dvh / var(--rows)), 64px); }
   .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 560px); }
-  .touch .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 620px); }
+  .touch .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 630px); }
   @media (pointer: coarse), (hover: none) {
-    .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 620px); }
+    .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 630px); }
   }
   main:has(> .play:not([hidden])) { padding-bottom: 0.5rem; }
   /* The solved buttons end at least 8px above the bottom, focus rings and all (lab#94). */
@@ -447,7 +447,7 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
 }
 /* The same after the first touch on a screen that reports a fine pointer. */
 @media (width > 600px) and (650px <= height < 730px) {
-  .touch .top { padding-block: 0.375rem 0.25rem; }
+  .touch .top { padding-block: 0.375rem 0.25rem; row-gap: calc(22px - 1.05rem); }
   .touch .brand { font-size: 1.4rem; }
   .touch .level-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 0.6rem; margin: 0.25rem 0 0.4rem; }
   .touch .level-head h1 { font-size: 1.5rem; }
