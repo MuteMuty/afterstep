@@ -49,7 +49,9 @@
 // the board keeps its usual size. So too at 1280x600 and 1280x560 (lab#93),
 // where the header and title are compact. With touch (lab#92), a touchscreen
 // laptop and a desktop after its first touch fit the d-pad at 1280x700 and
-// 1366x650 the same way.
+// 1366x650 the same way. Once today's puzzle is solved there without touch, the
+// solved buttons end 8px or more above the bottom with their focus rings on
+// screen, and the page is no taller (lab#94).
 // Past puzzles (lab#64): at 320x568, 360x640, 390x844 and 480x844, light and
 // dark, with solved and hinted rows, no row's puzzle number or date breaks, no
 // words in a row touch, rows are 44px or taller and nothing scrolls sideways;
@@ -1287,6 +1289,36 @@ async function nudgesFit(page, name, touch: boolean | "first" = true) {
 // WebKit's own line for a request the playtest blocks: an info line, where Chromium logs an error.
 const WEBKIT_BLOCKED = /^Web Inspector blocked \S+ from loading$/;
 
+// The last move of today's puzzle on a laptop (lab#94): the solved buttons and
+// their focus rings, reached with Tab, are clear of the window's bottom, and
+// the page is no taller than during play.
+async function solvedFits(page, name) {
+  const playing = await pageBox(page);
+  await play(page, level.solution.slice(-1));
+  if (!(await dialogOpens(page))) return fail(`${name}: today's puzzle not solved by its solution`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#solved-actions")?.offsetParent, null, { timeout: 1000 }).catch(() => {});
+  expectSameBox(name, "solved", playing, await pageBox(page));
+  const seen = [];
+  for (let i = 0; i < 12 && seen.length < 2; i++) {
+    await page.keyboard.press(TAB);
+    const b = await page.evaluate(() => {
+      const e = document.activeElement as HTMLElement, s = getComputedStyle(e);
+      if (!e.closest("#solved-actions")) return null;
+      const r = e.getBoundingClientRect(), ring = s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+      return { id: e.id, ring, left: innerHeight - r.bottom, controls: r.top - document.querySelector(".controls").getBoundingClientRect().bottom, scrollY };
+    });
+    if (b) seen.push(b);
+  }
+  if (seen.length < 2) fail(`${name}: Tab should reach both solved buttons, reached ${JSON.stringify(seen)}`);
+  for (const b of seen) {
+    if (b.scrollY) fail(`${name}: Tab to ${b.id} scrolled the page`);
+    if (b.left < 8) fail(`${name}: ${b.id} ends ${b.left.toFixed(1)}px above the bottom, under 8px`);
+    if (!b.ring || b.ring > b.left || b.ring > b.controls) fail(`${name}: ${b.id}'s ${b.ring}px focus ring should clear the window's bottom (${b.left.toFixed(1)}px) and the controls (${b.controls.toFixed(1)}px)`);
+  }
+  await page.screenshot({ path: join(out, `${name}-daily-solved.png`) });
+}
+
 // Fit (lab#10): every lesson and today's puzzle, opened by link on a touch
 // phone, shows the board, status line, controls and d-pad without scrolling,
 // and still does late in today's puzzle (once the echo follows), with the
@@ -1332,6 +1364,7 @@ async function fitScreens(browser, name, viewport, colorScheme, touch: boolean |
       expectFits(name, "late in today's puzzle", late);
       if (Math.abs(late.board.height - at.board.height) > 0.5) fail(`${name}: the board changed size during today's puzzle (${at.board.height}px -> ${late.board.height}px)`);
       await page.screenshot({ path: join(out, `${name}-daily-late.png`) });
+      if (laptop && !touch) await solvedFits(page, name);
       console.log(`${name}: everything fits; board ${Math.round(at.board.width)}x${Math.round(at.board.height)}, ${padName(touch)} ends at ${Math.round(late.pad.bottom)}px of ${viewport.height}`);
     }
   }

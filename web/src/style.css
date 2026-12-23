@@ -393,6 +393,8 @@ button.hinted { border-color: var(--sun); box-shadow: 0 0 0 3px var(--sun-glow);
     .screen:has(> main > .play:not([hidden])) { max-height: max(100dvh, 620px); }
   }
   main:has(> .play:not([hidden])) { padding-bottom: 0.5rem; }
+  /* The solved buttons end at least 8px above the bottom, focus rings and all (lab#94). */
+  .below .solved-actions { top: 0.4rem; }
 }
 
 /* ---------- phones ---------- */
