@@ -34,6 +34,8 @@
 // puzzles shows it again from the saved best (an unsolved one doesn't). The page
 // is no taller and the footer no lower than during play at 1280x900, 390x844
 // and 390x844 touch, and a fast double-tap on Next can't move in the next lesson.
+// At 320x568 the win dialog's and the solved line's buttons each keep to one
+// line, and nothing scrolls sideways (lab#106).
 // Keys hint: from 320 to 480px without touch no line starts or ends with "·"
 // and no phrase breaks; one line at 1280px; hidden on a touch phone, and after
 // the first touch on a screen that reports a fine pointer (the d-pad shows).
@@ -1110,6 +1112,41 @@ async function winWrap(browser) {
       }
       await page.close();
     }
+  }
+}
+
+// The buttons once today's puzzle is solved at 320x568 (lab#106), with and
+// without touch: each label on one line, inside the dialog and the screen.
+async function winButtons(browser) {
+  for (const touch of [false, true]) {
+    const name = `win-buttons-320${touch ? "-touch" : ""}`;
+    const page = await newPage(browser, { viewport: { width: 320, height: 568 }, hasTouch: touch, isMobile: touch });
+    page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
+    await page.addInitScript(() => location.protocol.startsWith("http") && localStorage.setItem("afterstep:v1", JSON.stringify({ learned: true, results: {} })));
+    await page.goto(base, { waitUntil: "networkidle" });
+    await page.waitForSelector(".cell", { timeout: 8000 });
+    await play(page, level.solution);
+    if (!(await dialogOpens(page))) fail(`${name}: today's puzzle not solved by its solution`);
+    const check = async (label, ids) => {
+      const got = await page.evaluate((ids) => ({
+        wide: document.documentElement.scrollWidth > innerWidth || document.querySelector("#win").scrollWidth > document.querySelector("#win").clientWidth,
+        buttons: ids.map((id) => {
+          const e = document.querySelector<HTMLElement>(id), t = document.createRange();
+          t.selectNodeContents(e);
+          const b = e.getBoundingClientRect(), box = (e.closest("dialog") ?? document.documentElement).getBoundingClientRect();
+          return { id, lines: new Set([...t.getClientRects()].map((r) => Math.round(r.top))).size, height: b.height, inside: b.left >= box.left && b.right <= box.right };
+        }),
+      }), ids);
+      if (got.wide) fail(`${name}: ${label} scrolls sideways`);
+      for (const b of got.buttons) if (b.lines !== 1 || !b.inside) fail(`${name}: ${label}: ${b.id} should be one line inside its box, got ${JSON.stringify(b)}`);
+      console.log(`${name}: ${label}: ${got.buttons.map((b) => `${b.id} ${b.lines} line, ${b.height.toFixed(0)}px tall`).join("; ")}`);
+      await page.screenshot({ path: join(out, `${name}-${label.replace(" ", "-")}.png`) });
+    };
+    await check("win dialog", ["#share", "#next"]);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector<HTMLElement>("#solved-actions")?.offsetParent, null, { timeout: 1000 }).catch(() => {});
+    await check("solved line", ["#solved-share", "#solved-next"]);
+    await page.close();
   }
 }
 
@@ -2840,6 +2877,7 @@ try {
   await hintFlow(await fresh(), "desktop-hints", { width: 1280, height: 900 });
   await oldSave(await fresh(), "old-save", { width: 390, height: 844 });
   await winWrap(await fresh());
+  await winButtons(await fresh());
   await lessons(await fresh(), "desktop-lessons-dark", { width: 1280, height: 900 }, "dark", false);
   await lessons(await fresh(), "phone-lessons-light", { width: 390, height: 844 }, "light", true);
   await lessons(await fresh(), "phone-360-lessons-dark", { width: 360, height: 640 }, "dark", true);
