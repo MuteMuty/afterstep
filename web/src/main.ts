@@ -608,8 +608,13 @@ function openRoute(r: Route) {
   else openArchive();
 }
 
-/** The visitor changes screen. */
+/** The visitor changes screen. Today and the logo on today's puzzle leave it as
+ *  it is, moves and all, and add no history entry (lab#159). */
 function go(r: Route) {
+  if (r.kind === "today" && mode === "daily" && !loading && !playEl.hidden && level?.date === localDate()) {
+    board.focus({ preventScroll: true });
+    return;
+  }
   setUrl(r, "push");
   openRoute(r);
 }

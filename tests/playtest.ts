@@ -107,6 +107,8 @@
 // The logo (lab#77): a link to the bare URL; a plain click opens today's
 // puzzle in place as one history entry, a middle click and a Cmd/Ctrl click
 // open it in a new tab and leave this tab's screen, board and history alone.
+// On today's puzzle the logo and Today keep the board, the moves, undo and the
+// history as they are (lab#159), and Start over still resets it.
 // Level loading (lab#40): a daily's request blocked, refused (404) or not a
 // level, and the index blocked, show a short message with Retry (announced,
 // focused, Back works) and no page or console error but the browser's own line
@@ -2470,6 +2472,23 @@ async function brandLink(browser, name, viewport) {
   const got = { url: plain.url, title: plain.title, length: plain.length, screen: plain.screen };
   if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${name}: a plain click on the logo should open ${JSON.stringify(want)} in place, got ${JSON.stringify(got)}`);
   if (ctx.pages().length !== 1) fail(`${name}: a plain click on the logo should open no new tab, ${ctx.pages().length} tabs open`);
+
+  // On today's puzzle, the logo and Today keep the moves made (lab#159).
+  const moves = async () => Number((await page.textContent("#moves")).match(/Moves\s*(\d+)/)?.[1]);
+  for (const [label, sel] of [["the logo", ".brand"], ["Today", '[data-nav="today"]']]) {
+    await page.keyboard.press("KeyR");
+    await play(page, level.solution.slice(0, 5));
+    await page.waitForTimeout(400);
+    const made = await where();
+    await page.click(sel);
+    await page.waitForTimeout(400);
+    const kept = await where();
+    if (JSON.stringify(kept) !== JSON.stringify(made)) fail(`${name}: ${label} on today's puzzle should leave it as it is, ${JSON.stringify({ ...made, board: "…" })}, got ${JSON.stringify({ ...kept, board: kept.board === made.board ? "same" : "changed" })}`);
+    await page.keyboard.press("KeyZ");
+    if ((await moves()) !== 4) fail(`${name}: after ${label}, Z should undo the fifth move, moves ${await moves()}`);
+    await page.click("#restart");
+    if ((await moves()) !== 0) fail(`${name}: after ${label}, Start over should reset the puzzle, moves ${await moves()}`);
+  }
   await ctx.close();
   console.log(`${name}: a plain click opens today's puzzle in place; ${clicks.length === 2 ? "middle and Cmd/Ctrl click open" : "Cmd/Ctrl click opens"} the bare URL in a new tab`);
 }
