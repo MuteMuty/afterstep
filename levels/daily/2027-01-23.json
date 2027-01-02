@@ -1,0 +1,20 @@
+{
+  "date": "2027-01-23",
+  "delay": 4,
+  "desync": true,
+  "explored": 357414,
+  "grid": [
+    ".#.#....",
+    "....A..#",
+    "..#.B..#",
+    "#.....#.",
+    ".#....#.",
+    "E.#.....",
+    "#a.b.S..",
+    "####.##."
+  ],
+  "id": 75,
+  "par": 29,
+  "solution": "UUUULDDDDLUUUURRDDLLU.DDDLLUL",
+  "tier": "hard"
+}
